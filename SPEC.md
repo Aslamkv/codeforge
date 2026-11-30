@@ -1288,7 +1288,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   for them the same way: the model never invents them.
 - **CNV-12** A glance (a command of kind `glance`, **CMD-1**) is answered with `glance`: the person's message goes at
   once, the answer in `GLANCE_KEPT_SECONDS`. A glance asked for in words (**CNV-18**) is answered in words instead: its
-  output is turned into a short answer to what was asked, written in the channel's style (**CNV-18**). `history [PAGE | #N]` lists the things shown by page
+  output is turned into a short answer to what was asked, written in the channel's style (**CNV-18**); that call gets
+  the command's `what` (**CMD-1**) with the output, keeps the output's numbers as written, and for a view of Tinker itself (`dream self`, **REF-7**) it
+  writes as Tinker speaking of itself (`I`, never `you` or `your data`). `history [PAGE | #N]` lists the things shown by page
   ([State](#state)), with what was asked for each, or shows thing N again. `clear chat` (or `clear` alone) clears only where
   it was sent: from a chat it takes every message out of that chat but the status, leaving the other chats and the
   terminal as they are, and says so in a note that goes in `DONE_NOTE_KEPT_SECONDS`; from the terminal it wipes the
@@ -1320,7 +1322,7 @@ The terminal and the chats are one conversation: the same commands, the same ans
   the chat's thread (**REM-11**) and the current message only, and it says plainly when no model is in use or the model
   failed. Each prompt holds only what its message needs. The channel's class picks how replies are written
   (`STYLE`): a Telegram chat is read on a phone (brief, short lines), the console is a terminal; both render
-  Markdown. Tinker acts on what the person asks rather than saying what to type, in steps.
+  Markdown, with one emoji at most, and only when it says something. Tinker acts on what the person asks rather than saying what to type, in steps.
   First the learned routes are asked, with no model (**RTE-4**); a match gives the lines and no route or fill call is
   made. Only on a miss, or when they are unsure, a route call (`CHAT_ROUTE_SYSTEM`, think `off`, temperature 0, a
   short reply; its examples include the seed routes, `ROUTE_SEEDS`, and some `none` ones) gets only the message and
@@ -1340,9 +1342,11 @@ The terminal and the chats are one conversation: the same commands, the same ans
   skill) its leading words name, with or without `/`; words after the name are ignored (`skill learn mgen` names
   `/skill`, `runs` names `/runs`). A reply with a line that names none is read as `none`. With
   `none`, the answer call (`CHAT_SYSTEM`) holds the style and the live state only when there is some: what
-  runs now and the plan that waits, and no commands but `/instruct`: it says nothing runs there, so the answer never
-  claims an action and never gives shell commands to run, and points to `/instruct` for one, as the prompt's
-  last rule, and that the answer never claims to have remembered, noted or updated anything (only a dream changes
+  runs now and the plan that waits, and no commands but `/instruct`: it says this reply is words only and that
+  Tinker runs things through `/instruct` or a task, each asking first, so the answer never claims an action and
+  never gives shell commands to run, and, when the message wants something done or looked up now, offers
+  `/instruct` for it without inventing its syntax, as the
+  prompt's last rule, and that the answer never claims to have remembered, noted or updated anything (only a dream changes
   memory); a plain question is answered there, at the message's
   level (**RVW-3**). When it thinks, its `num_predict` is the reply budget plus a thinking budget; an empty
   answer after a stop at length is asked once more without thinking, and an answer cut off at length is shown
@@ -1790,7 +1794,10 @@ Nothing here calls the model.
   `routed` (chosen, never counted as run), the learned route used as `route` (its id, or `""`, **RTE-4**), the reply, and `answered`,
   `remembered` (answered from memory, **REM-12**) or `failed`), each instruction run once it ends (**INS-4**: the request, the line, its output cut the same way, its
   exit code), and each build when it ends (its task and status); a chat answer cut off at length is not kept
-  (**CNV-18**). A routed `/instruct` is one chat request and keeps one chat episode, as a typed one does. An episode has the next id `eN`, its chat, its time
+  (**CNV-18**). A routed `/instruct` is one chat request and keeps one chat episode, as a typed one does. When the
+  request's lines are told in words (a glance's answer, **CNV-12**, or `✅ …`, **CNV-18**), the episode's reply
+  becomes those words once they are sent (several lines' words in turn, one per line), the lines staying in
+  `routed`; a dreamt episode is left as it is. An episode has the next id `eN`, its chat, its time
   and `dreamt` false. A `system` check's output (**SYS-1**) is never kept.
   A chat episode is `failed` when the model gave no reply, when its command found nothing (`No command found`),
   when its proposal was turned down (a no or an amend, **RTE-6**), when its `/instruct`, typed or routed, was
@@ -1981,13 +1988,15 @@ Every dream reflects at its end (**DRM-11**), and the dialogue reflects live whe
   the episodes that went wrong (id, gist): a chat whose `status` is `failed`, an instruction whose `code` is not 0,
   a build whose `status` is `blocked`. Both a dreamt episode and a fresh one count.
 - **REF-5** The self-model's measured facts are counted by code each time they are needed, never stored: routes
-  living and confirmed, their uses, and those the person turned down; failed episodes by kind (chat,
+  living and confirmed, those Tinker started with (source `seed`, **RTE-3**) apart from those the person taught
+  (any other source), their uses, and those the person turned down; failed episodes by kind (chat,
   instruction, build) out of all of that kind; builds done out of all builds.
 - **REF-6** A note is kept in `dream`/`notes` as `{at, text}`, newest first. A note alike in words (**KNW-11**, at
   least `NOTE_SAME_WORDS`, 0.6) to a kept one replaces it, but is nothing new: no dream event, and it does not count as kept for **REF-2**. The notes are kept within `NOTES_KEPT_BYTES` (20 000,
   the length of their JSON): over it the oldest are dropped. Each newly kept note is a dream event (**DRM-7**)
   of step `reflect`.
-- **REF-7** `tinker dream self` (`/dream self`, a glance) shows the measured facts (**REF-5**), the kept notes
+- **REF-7** `tinker dream self` (`/dream self`, a glance) shows the measured facts (**REF-5**), under the
+  failed counts the newest `SELF_FAILED_SHOWN` (3) failed episodes (**REF-4**) each as its gist, the kept notes
   newest first, and the `tinker` confirmed traits, each part in plain words, or that there is nothing yet.
 
 ## memory.dream (DRM)

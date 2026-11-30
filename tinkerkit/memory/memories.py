@@ -110,6 +110,12 @@ class Scratchpad:
             Home.store().update(cls.EPISODES, episode_id, failed)
 
     @classmethod
+    def told(cls, episode_id, words):
+        episode = Home.store().get(cls.EPISODES, episode_id)
+        if episode and not episode["dreamt"]:
+            Home.store().update(cls.EPISODES, episode_id, lambda kept: replied(kept, words))
+
+    @classmethod
     def prune(cls):
         dreamt = sorted(
             (episode for episode in Home.store().items(cls.EPISODES).values() if episode["dreamt"]),
@@ -125,6 +131,10 @@ class Scratchpad:
 
 def failed(episode):
     return episode if episode["dreamt"] else dict(episode, status="failed")
+
+
+def replied(episode, words):
+    return episode if episode["dreamt"] else dict(episode, reply=words)
 
 
 class Notes:

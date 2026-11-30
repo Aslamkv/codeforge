@@ -193,7 +193,8 @@ as in `/status`; words that ask for one (`clear the chat, please`, `show recipe`
 deletion still asks first and a build still waits at its plan. The same goes for skills: `I have an alias mgen,
 use it to generate images` learns it, and `generate an image of a shark` then runs it. A question about what
 Tinker has, like `which model is in use?`, is answered in words, and so is how to use one of its commands
-(`how do I learn a skill?`). `/exit` (or Ctrl-D) ends it:
+(`how do I learn a skill?`). A chat answer is words only: when you ask for something done or looked up now, it
+offers `/instruct` for it, which asks first. `/exit` (or Ctrl-D) ends it:
 
 ```sh
 tinker
@@ -603,7 +604,7 @@ tinker memory routes         # which messages Tinker has learned mean which comm
 tinker memory forget r4      # stop reading messages that way (retire route r4)
 tinker dream                 # the last dream, what it changed, and what waits
 tinker dream run             # dream now
-tinker dream self            # what Tinker knows about itself: hit rates, failures, builds, notes, traits
+tinker dream self            # what Tinker knows about itself: readings, failures and the newest ones, builds, notes, traits
 tinker dream graph           # watch the episodes and memories change, live in the browser
 ```
 

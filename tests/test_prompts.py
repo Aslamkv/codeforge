@@ -343,6 +343,9 @@ def test_the_templates_format():
     assert "/clear chat" in fill and "Running: calc" in fill
     tell = Prompts.COMMAND_TELL_SYSTEM.format(style=Prompts.TERMINAL_STYLE)
     assert Prompts.TERMINAL_STYLE in tell
+    assert "Copy every number exactly as the output writes it" in tell
+    assert "At most one emoji, only where it says something" in tell
+    assert '"I"' in Prompts.COMMAND_TELL_SELF and '"your data"' in Prompts.COMMAND_TELL_SELF
     command = Prompts.COMMAND_SYSTEM.format(system="Darwin", shell="zsh", folder="/tmp")
     assert all(f'"{key}": ' in command for key in ("line", "does", "touches", "undo"))
     systems = [value for key, value in vars(Prompts).items() if key.endswith("_SYSTEM")]
@@ -371,6 +374,10 @@ def test_the_phone_style_is_brief_and_the_terminal_style_is_not_a_phone():
     assert "phone" in Prompts.PHONE_STYLE and "short lines" in Prompts.PHONE_STYLE
     assert "phone" not in Prompts.TERMINAL_STYLE and "short lines" not in Prompts.TERMINAL_STYLE
     assert all("Markdown" in style for style in (Prompts.PHONE_STYLE, Prompts.TERMINAL_STYLE))
+    assert all(
+        "one emoji at most, only where it says something" in style
+        for style in (Prompts.PHONE_STYLE, Prompts.TERMINAL_STYLE)
+    )
 
 
 @pytest.mark.spec("CNV-18")
@@ -437,9 +444,12 @@ def test_the_answer_prompt_holds_no_commands():
 @pytest.mark.spec("CNV-18")
 def test_the_answer_prompt_only_talks_and_points_actions_to_instruct():
     chat = Prompts.CHAT_SYSTEM.format(style=Prompts.PHONE_STYLE, state="")
+    assert "This reply is words only" in chat
     assert "nothing runs, so never say you did, ran, checked, changed or deleted anything" in chat
-    assert "send it as `/instruct` followed by what to do" in chat
     assert "never give shell commands to run" in chat
+    assert "you run things only through `/instruct` or a task, each asking first" in chat
+    assert "wants something done or looked up now, on this computer or not" in chat
+    assert "offer `/instruct` followed by what to do in plain words" in chat
 
 
 @pytest.mark.spec("CNV-18")
@@ -447,13 +457,14 @@ def test_the_answer_prompt_never_claims_memory_changed():
     chat = Prompts.CHAT_SYSTEM.format(style=Prompts.PHONE_STYLE, state="")
     assert "Never say you remembered, noted or updated anything" in chat
     assert "only a dream changes what you remember" in chat
-    assert chat.index("only a dream") < chat.index("`/instruct`")
+    assert chat.index("only a dream") < chat.rindex("`/instruct`")
 
 
 @pytest.mark.spec("CNV-18")
 def test_the_answer_prompts_instruct_pointer_is_its_last_rule():
     chat = Prompts.CHAT_SYSTEM.format(style=Prompts.PHONE_STYLE, state="")
-    assert chat.endswith("followed by what to do.")
+    assert chat.endswith("never make up other syntax for it.")
+    assert chat.rindex("only a dream") < chat.index("When the message wants something done")
     assert chat.index(Prompts.PHONE_STYLE) < chat.index("nothing runs")
 
 

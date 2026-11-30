@@ -787,6 +787,7 @@ class Desk:
         self.routes.seed(seed_routes())
         self.feedback = RouteFeedback(self.routes, lambda: route_names(self.channels), quiet_line)
         self.episodes = ChatEpisodes(lambda: route_names(self.channels))
+        self.told_episodes = {}
         self.exits = threading.local()
         self.lock, self.talk = (
             threading.Lock(),
@@ -1213,7 +1214,9 @@ class Desk:
         if self.exits.nonzero and (asked is not None or isinstance(message, RoutedMessage)):
             self.routed_line_failed(message.chat)
         if asked is not None:
-            sent = channel.send(message.chat, self.told(channel, message, reply, asked))
+            words = self.told(channel, message, reply, asked)
+            sent = channel.send(message.chat, words)
+            self.episode_told(message.chat, words)
         else:
             sent = channel.send(message.chat, reply)
             if kind_of(command_words(message.text)) == "glance":
@@ -1296,6 +1299,15 @@ class Desk:
         if kind == "own" and not self.questions.waiting(channel, message.chat):
             return f"✅ {reply}"
         return reply
+
+    def episode_told(self, chat, words):
+        episode_id = (self.episodes.ids(chat) or [""])[-1]
+        if not episode_id:
+            return
+        told_id, told_before = self.told_episodes.get(chat, ("", ""))
+        reply = f"{told_before}\n{words}" if told_id == episode_id else words
+        self.told_episodes[chat] = (episode_id, reply)
+        Scratchpad.told(episode_id, reply)
 
     def chose(self, channel, message, command):
         pick = model_pick(message.text)
@@ -2313,8 +2325,28 @@ def routed_proposal(line):
 
 
 def proposed_name(command):
-    what = BY_NAME[command].what if command in BY_NAME else ""
+    what = what_of(command)
     return f"{command}: {what}" if what else command
+
+
+def what_of(command):
+    return BY_NAME[command].what if command in BY_NAME else ""
+
+
+def command_with_what(line):
+    what = what_of(command_of(line))
+    return f"{line} — {what}" if what else line
+
+
+SELF_VIEWS = {"dream self"}
+
+
+def self_view_part(line):
+    return Prompts.COMMAND_TELL_SELF if is_self_view(line) else ""
+
+
+def is_self_view(line):
+    return bool(command_of(line)) and " ".join(command_words(line)[:2]) in SELF_VIEWS
 
 
 def quiet_line(line):
@@ -2747,11 +2779,13 @@ class Talk:
             [
                 {
                     "role": "system",
-                    "content": Prompts.COMMAND_TELL_SYSTEM.format(style=channel.STYLE) + traits_part(asked),
+                    "content": Prompts.COMMAND_TELL_SYSTEM.format(style=channel.STYLE)
+                    + self_view_part(line)
+                    + traits_part(asked),
                 },
                 {
                     "role": "user",
-                    "content": f"They asked: {asked}\nCommand: {line}\n"
+                    "content": f"They asked: {asked}\nCommand: {command_with_what(line)}\n"
                     f"{exit_line}Output:\n{output[-CHAT_COMMAND_OUTPUT_READ_CHARS:]}",
                 },
             ],

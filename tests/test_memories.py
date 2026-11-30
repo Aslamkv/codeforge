@@ -102,6 +102,27 @@ def test_fail_leaves_a_dreamt_episode_as_it_is(home_store):
 
 
 @pytest.mark.spec("REM-1")
+def test_told_gives_a_fresh_episode_the_told_words_as_its_reply(home_store):
+    Scratchpad.write(chat_episode(), NOW)
+
+    Scratchpad.told("e1", "✅ jarvis added")
+
+    assert home_store.get("episodes", "e1")["reply"] == "✅ jarvis added"
+    assert home_store.get("episodes", "e1")["message"] == "list the files"
+
+
+@pytest.mark.spec("REM-1")
+def test_told_leaves_a_dreamt_episode_as_it_is(home_store):
+    Scratchpad.write(chat_episode(), NOW)
+    Scratchpad.dreamt(["e1"], NOW)
+    dreamt = home_store.get("episodes", "e1")
+
+    Scratchpad.told("e1", "✅ jarvis added")
+
+    assert home_store.get("episodes", "e1") == dreamt
+
+
+@pytest.mark.spec("REM-1")
 def test_fail_of_a_missing_episode_writes_nothing(home_store):
     Scratchpad.fail("e9")
 

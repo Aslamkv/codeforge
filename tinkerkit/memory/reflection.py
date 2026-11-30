@@ -217,6 +217,8 @@ def self_facts():
     return {
         "routes living": len(living),
         "routes confirmed": sum(1 for route in living if route["status"] == "confirmed"),
+        "routes started with": sum(1 for route in living if route["source"] == "seed"),
+        "routes taught": sum(1 for route in living if route["source"] != "seed"),
         "route uses": sum(route["uses"] for route in living),
         "routes turned down": sum(1 for route in routes if turned_down(route)),
         "failed": {kind.name: failed_count(of_kind(episodes, kind)) for kind in EPISODE_KINDS},

@@ -336,8 +336,8 @@ def at_hour(hour):
     return datetime.datetime(2026, 11, 2, hour, 0, 0)
 
 
-def route_added(pattern, line, hour):
-    return Routes().apply([{"op": "add", "pattern": pattern, "line": line, "source": "chat"}], at_hour(hour))[
+def route_added(pattern, line, hour, source="chat"):
+    return Routes().apply([{"op": "add", "pattern": pattern, "line": line, "source": source}], at_hour(hour))[
         0
     ]
 
@@ -425,8 +425,8 @@ def test_self_facts_count_routes_failures_and_builds_each_time(home_store):
     used = route_added("show the files", "ls", 1)
     Routes().apply([{"op": "confirm", "id": used["id"]}, {"op": "use", "id": used["id"]}], at_hour(2))
     Routes().apply([{"op": "use", "id": used["id"]}], at_hour(2))
-    route_added("show the disk", "df -h", 3)
-    route_retired(route_added("show the time", "date", 4), "no", 5)
+    route_added("show the disk", "df -h", 3, source="seed")
+    route_retired(route_added("show the time", "date", 4, source="seed"), "no", 5)
     chat_episode("show the files", "failed", 6, used["id"])
     chat_episode("show the files", "answered", 7, used["id"])
     instruction_episode("list files", 0, 8)
@@ -436,6 +436,8 @@ def test_self_facts_count_routes_failures_and_builds_each_time(home_store):
     assert self_facts() == {
         "routes living": 2,
         "routes confirmed": 1,
+        "routes started with": 1,
+        "routes taught": 1,
         "route uses": 2,
         "routes turned down": 1,
         "failed": {

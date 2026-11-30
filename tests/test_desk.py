@@ -511,6 +511,24 @@ def test_the_command_tell_gets_the_persons_traits(measured_model, fake_ollama):
     assert system_of(fake_ollama.calls[-1]).endswith(f"## {TRAITS_PART}\n- Answers in short sentences")
 
 
+@pytest.mark.spec("CNV-12")
+def test_the_command_tell_gets_what_the_command_does(measured_model, fake_ollama):
+    fake_ollama.reply("told")
+    Talk("cmds").tell(Recorder(), "1", "how much ram", "/system ram", "", "8 GB free", "low")
+    user = fake_ollama.calls[-1]["messages"][1]["content"]
+    assert f"Command: /system ram — {BY_NAME['system'].what}\n" in user
+
+
+@pytest.mark.spec("CNV-12")
+def test_the_tell_of_a_self_view_speaks_as_tinker(measured_model, fake_ollama):
+    fake_ollama.reply("told")
+    Talk("cmds").tell(Recorder(), "1", "what do you know about yourself", "/dream self", "", "notes", "low")
+    assert desk_module.Prompts.COMMAND_TELL_SELF in system_of(fake_ollama.calls[-1])
+    fake_ollama.reply("told")
+    Talk("cmds").tell(Recorder(), "1", "how much ram", "/system ram", "", "8 GB free", "low")
+    assert desk_module.Prompts.COMMAND_TELL_SELF not in system_of(fake_ollama.calls[-1])
+
+
 @pytest.mark.spec("CNV-18")
 def test_talk_without_a_model_says_so():
     assert Talk("cmds").reply(Recorder(), Message("1", "hi")).startswith("⚠️ **No model is in use yet**")
@@ -694,6 +712,34 @@ def test_a_command_asked_in_words_is_answered_in_words(desk, monkeypatch):
     chat("/run tests", lambda last: last == "✅ raw /run tests", confirm=True)
     monkeypatch.setattr(desk, "answer", lambda message, channel: "fix started")
     chat("/fix the login bug", lambda last: last == "fix started", confirm=True)
+
+
+def newest_episode():
+    return max(Home.store().items(Scratchpad.EPISODES).values(), key=lambda episode: int(episode["id"][1:]))
+
+
+@pytest.mark.spec("REM-1", "CNV-12", "CNV-18")
+def test_words_told_for_a_routed_line_become_its_chat_episodes_reply(desk, monkeypatch):
+    desk, channel, _ = desk
+    chat = chatted(desk, channel, monkeypatch, [])
+    monkeypatch.setattr(desk, "answer", lambda message, channel: f"raw {message.text}")
+    chat("/system time", lambda last: last == "It is **10:00**.", "It is **10:00**.")
+    wait_until(lambda: newest_episode()["reply"] == "It is **10:00**.")
+    assert newest_episode()["routed"] == ["/system time"]
+    chat("/rename jarvis", lambda last: last == "✅ raw /rename jarvis", confirm=True)
+    wait_until(lambda: newest_episode()["reply"] == "✅ raw /rename jarvis")
+    assert newest_episode()["routed"] == ["/rename jarvis"]
+
+
+@pytest.mark.spec("REM-1", "CNV-12")
+def test_words_told_for_several_routed_lines_become_one_reply_in_turn(desk, monkeypatch):
+    desk, channel, _ = desk
+    chat = chatted(desk, channel, monkeypatch, [])
+    monkeypatch.setattr(desk, "answer", lambda message, channel: f"raw {message.text}")
+    chat("/system time\n/system date", lambda last: last == "Date words.", "Time words.", "Date words.")
+    wait_until(lambda: newest_episode()["reply"] == "Time words.\nDate words.")
+    assert newest_episode()["routed"] == ["/system time", "/system date"]
+    assert len(Home.store().items(Scratchpad.EPISODES)) == 1
 
 
 @pytest.mark.spec("RVW-3")

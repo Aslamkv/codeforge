@@ -1568,6 +1568,8 @@ def test_show_dream_says_one_fresh_episode_waits_and_two_questions_wait(home_sto
 MEASURED_SELF = {
     "routes living": 12,
     "routes confirmed": 5,
+    "routes started with": 9,
+    "routes taught": 3,
     "route uses": 80,
     "routes turned down": 2,
     "failed": {
@@ -1590,7 +1592,7 @@ def test_show_self_says_the_measured_facts_the_notes_newest_first_and_tinkers_co
     confirmed_trait("writes Rust daily")
     show_self()
     out = capsys.readouterr().out
-    assert "12 routes I use, 5 you confirmed, used 80 times" in out
+    assert "12 routes I use: 9 I started with, 3 you taught me, used 80 times" in out
     assert "2 routes you turned down" in out
     assert "3 of 40 chats went wrong" in out and "1 of 6 builds went wrong" in out
     assert "instruction" not in out
@@ -1598,6 +1600,30 @@ def test_show_self_says_the_measured_facts_the_notes_newest_first_and_tinkers_co
     assert out.index("builds of games often stop half way") < out.index("I answer chats about files well")
     assert "answers in short lines" in out and "writes Rust daily" not in out
     assert "routes living" not in out and "tinker dream" not in out
+
+
+def failed_chat(message, minutes):
+    return Scratchpad.write(
+        {"chat": "telegram:1", "message": message, "reply": "", "status": "failed"},
+        EARLIER + datetime.timedelta(minutes=minutes),
+    )
+
+
+@pytest.mark.spec("REF-4", "REF-7")
+def test_show_self_lists_the_newest_few_failures_by_gist_under_the_failed_counts(home_store, capsys):
+    failed_chat("oldest broken thing", 1)
+    failed_chat("second broken thing", 2)
+    failed_chat("third broken thing", 3)
+    failed_chat("newest   broken\nthing " + "x" * 400, 4)
+    show_self()
+    out = capsys.readouterr().out
+    assert "oldest broken thing" not in out
+    assert out.index("4 of 4 chats went wrong") < out.index("newest broken thing")
+    assert (
+        out.index("newest broken thing") < out.index("third broken thing") < out.index("second broken thing")
+    )
+    assert "x" * 300 not in out
+    assert out.index("second broken thing") < out.index("Notes")
 
 
 @pytest.mark.spec("REF-7")

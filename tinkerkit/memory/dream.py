@@ -20,12 +20,15 @@ from ..settings import (
     DREAM_BATCH_EPISODES,
     DREAM_FORGET_DAYS,
     DREAM_KEEP_STRENGTH,
+    EPISODE_GIST_CHARS,
     REFLECT_THOUGHTS,
+    SELF_FAILED_SHOWN,
     SIMILAR_LESSON_MEANING,
     SIMILAR_LESSON_WORDS,
     Home,
 )
 from ..store import Log
+from ..text import one_line
 from . import memories, routes
 from .housekeeping import Housekeeping
 from .memories import (
@@ -46,6 +49,7 @@ from .reflection import (
     Reflection,
     asked,
     cited_only,
+    gaps,
     listed,
     own_traits,
     own_words,
@@ -736,13 +740,24 @@ def show_self():
 
 
 def measured_lines(facts):
-    return [*route_lines(facts), *failure_lines(facts["failed"]), *build_lines(facts["builds done"])]
+    return [
+        *route_lines(facts),
+        *failure_lines(facts["failed"]),
+        *newest_failure_lines(),
+        *build_lines(facts["builds done"]),
+    ]
+
+
+def newest_failure_lines():
+    return [
+        one_line(failure["gist"])[:EPISODE_GIST_CHARS] for failure in gaps()["failed"][:SELF_FAILED_SHOWN]
+    ]
 
 
 def route_lines(facts):
     used = [
-        f"{counted(facts['routes living'], 'route')} I use, {facts['routes confirmed']} you confirmed, "
-        f"used {counted(facts['route uses'], 'time')}"
+        f"{counted(facts['routes living'], 'route')} I use: {facts['routes started with']} I started with, "
+        f"{facts['routes taught']} you taught me, used {counted(facts['route uses'], 'time')}"
     ]
     turned_down = [f"{counted(facts['routes turned down'], 'route')} you turned down"]
     return used * bool(facts["routes living"]) + turned_down * bool(facts["routes turned down"])
