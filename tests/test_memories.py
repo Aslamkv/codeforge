@@ -1130,24 +1130,89 @@ def test_recall_shows_at_most_the_shown_count_best_first(home_store):
     assert found[0]["gist"] == "Best"
 
 
-@pytest.mark.spec("REM-4")
-def test_recall_finds_by_meaning_close_enough_after_word_hits(home_store):
+class FailingEmbeddings(FakeEmbeddings):
+    def vectors(self, texts, keep=True, prune=False):
+        return []
+
+
+def add_pets_and_cars():
     memories().add("fact", "Pets", "A cat lives here.", ["e1"], NOW)
-    memories().add("fact", "Cars", "A red car.", ["e1"], NOW)
+    memories().add("fact", "Cars", "A red car for the cat.", ["e1"], NOW)
     memories().add("fact", "Kitten", "Has a kitten.", ["e1"], NOW)
+
+
+def recalled_ids(found):
+    return [item["id"] for item in found]
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_with_an_embedding_model_ranks_by_meaning_alone(home_store):
+    add_pets_and_cars()
     embeddings = FakeEmbeddings(
         {
-            "feline": [1.0, 0.0],
+            "cat": [1.0, 0.0],
             "Pets A cat lives here.": [0.9, 0.1],
-            "Cars A red car.": [0.0, 1.0],
+            "Cars A red car for the cat.": [0.0, 1.0],
             "Kitten Has a kitten.": [1.0, 0.0],
         }
     )
 
-    found = memories(embeddings).recall("feline", NOW)
+    found = memories(embeddings).recall("cat", NOW)
 
-    assert [item["id"] for item in found] == ["m3", "m1"]
-    assert RECALL_MEANING > 0
+    assert recalled_ids(found) == ["m3", "m1"]
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_leaves_out_what_is_below_the_meaning_cutoff(home_store):
+    add_pets_and_cars()
+    just_above, just_below = RECALL_MEANING + 0.01, RECALL_MEANING - 0.01
+    embeddings = FakeEmbeddings(
+        {
+            "cat": [1.0, 0.0],
+            "Pets A cat lives here.": [just_above, (1 - just_above**2) ** 0.5],
+            "Kitten Has a kitten.": [just_below, (1 - just_below**2) ** 0.5],
+        }
+    )
+
+    found = memories(embeddings).recall("cat", NOW)
+
+    assert recalled_ids(found) == ["m1"]
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_with_no_embedding_model_ranks_by_words(home_store):
+    add_pets_and_cars()
+
+    found = memories().recall("cat", NOW)
+
+    assert sorted(recalled_ids(found)) == ["m1", "m2"]
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_ranks_by_words_when_embedding_fails(home_store):
+    add_pets_and_cars()
+
+    found = memories(FailingEmbeddings({})).recall("cat", NOW)
+
+    assert sorted(recalled_ids(found)) == ["m1", "m2"]
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_by_words_skips_a_memory_sharing_only_common_words(home_store):
+    add_pets_and_cars()
+
+    found = memories().recall("what is in the garden", NOW)
+
+    assert recalled_ids(found) == []
+
+
+@pytest.mark.spec("REM-4")
+def test_recall_by_words_keeps_a_memory_sharing_a_telling_word(home_store):
+    add_pets_and_cars()
+
+    found = memories(FailingEmbeddings({})).recall("the kitten in the garden", NOW)
+
+    assert recalled_ids(found) == ["m3"]
 
 
 @pytest.mark.spec("REM-7")

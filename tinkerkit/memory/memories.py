@@ -237,13 +237,17 @@ class Memories:
         return max(alike, key=lambda pair: pair[0], default=(0.0, None))[1]
 
     def hits(self, request, texts):
-        by_words = self.retriever.by_words(request, texts)
-        similarity_of = self.retriever.similarities(request, texts) or []
-        by_meaning = sorted(
+        similarity_of = self.retriever.similarities(request, texts)
+        if similarity_of is None:
+            return self.retriever.by_words(" ".join(sorted(telling_words(request))), texts)[:RECALL_SHOWN]
+        return self.by_meaning(similarity_of)[:RECALL_SHOWN]
+
+    @staticmethod
+    def by_meaning(similarity_of):
+        return sorted(
             (index for index, similarity in enumerate(similarity_of) if similarity >= RECALL_MEANING),
             key=lambda index: -similarity_of[index],
         )
-        return (by_words + [index for index in by_meaning if index not in by_words])[:RECALL_SHOWN]
 
     def answer_to(self, request, now=None):
         memory = self.same_answer(request)

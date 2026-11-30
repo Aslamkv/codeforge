@@ -601,6 +601,66 @@ def test_a_correction_in_time_fails_the_last_episode(home_store, correction):
     assert episode_status() == "failed"
 
 
+@pytest.mark.spec("REM-1", "RTE-7")
+@pytest.mark.parametrize("correction", ["no, in london", "I meant tomorrow"])
+def test_a_correction_in_time_corrects_the_last_episodes_message(home_store, correction):
+    episodes = kept_episode(text="Show the weather in Paris")
+
+    episodes.heard("chat", correction, LATER)
+
+    assert episodes.corrects("chat") == "Show the weather in Paris"
+
+
+@pytest.mark.spec("REM-1", "RTE-7")
+def test_a_command_in_time_fails_the_last_episode_but_corrects_nothing(home_store):
+    episodes = kept_episode()
+
+    episodes.heard("chat", "/weather paris", LATER)
+
+    assert episode_status() == "failed"
+    assert episodes.corrects("chat") == ""
+
+
+@pytest.mark.spec("REM-1")
+@pytest.mark.parametrize("text", ["thanks", "show the weather in paris!"])
+def test_a_plain_message_or_a_repeat_corrects_nothing(home_store, text):
+    episodes = kept_episode()
+
+    episodes.heard("chat", text, LATER)
+
+    assert episodes.corrects("chat") == ""
+
+
+@pytest.mark.spec("REM-1")
+def test_a_late_correction_corrects_nothing(home_store, monkeypatch):
+    monkeypatch.setattr("tinkerkit.memory.routes.ROUTE_CORRECTION_SECONDS", -1)
+    episodes = kept_episode()
+
+    episodes.heard("chat", "no, in london", LATER)
+
+    assert episodes.corrects("chat") == ""
+
+
+@pytest.mark.spec("REM-1")
+def test_a_message_after_a_correction_corrects_nothing(home_store):
+    episodes = kept_episode()
+    episodes.heard("chat", "no, in london", LATER)
+
+    episodes.heard("chat", "thanks", LATER)
+
+    assert episodes.corrects("chat") == ""
+
+
+@pytest.mark.spec("REM-1")
+def test_a_proposal_answer_after_a_correction_corrects_nothing(home_store):
+    episodes = kept_episode()
+    episodes.heard("chat", "no, in london", LATER)
+
+    episodes.heard_answer("chat")
+
+    assert episodes.corrects("chat") == ""
+
+
 @pytest.mark.spec("REM-1")
 def test_a_repeat_in_time_fails_the_last_episode(home_store):
     episodes = kept_episode()

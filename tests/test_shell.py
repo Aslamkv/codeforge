@@ -246,6 +246,12 @@ def test_a_recalled_tool_memory_shows_the_request_and_its_line():
     assert recalled_line(item) == "show disk space → df -h"
 
 
+@pytest.mark.spec("REM-6")
+def test_a_recalled_answer_memory_shows_the_question_and_its_answer():
+    item = {"id": "m2", "kind": "answer", "gist": "capital of France", "text": "Paris."}
+    assert recalled_line(item) == "capital of France → Paris."
+
+
 @pytest.mark.spec("CNV-20")
 def test_shell_proposes_one_command(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()

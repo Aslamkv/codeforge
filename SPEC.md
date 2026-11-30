@@ -1792,7 +1792,8 @@ Nothing here calls the model.
 - **REM-1** `Scratchpad.write(episode)` keeps one episode in `episodes` for each chat request (`Talk.answering`:
   the message, the commands it ran, their output cut to `EPISODE_FOUND_CHARS`, the /-lines the route named as
   `routed` (chosen, never counted as run), the learned route used as `route` (its id, or `""`, **RTE-4**), the reply, and `answered`,
-  `remembered` (answered from memory, **REM-12**) or `failed`), each instruction run once it ends (**INS-4**: the request, the line, its output cut the same way, its
+  `remembered` (answered from memory, **REM-12**) or `failed`, and `corrects`: when the message corrects the
+  chat's last episode by starting with `no` or `I meant` (**RTE-7**), that episode's message, else `""`), each instruction run once it ends (**INS-4**: the request, the line, its output cut the same way, its
   exit code), and each build when it ends (its task and status); a chat answer cut off at length is not kept
   (**CNV-18**). A routed `/instruct` is one chat request and keeps one chat episode, as a typed one does. When the
   request's lines are told in words (a glance's answer, **CNV-12**, or `✅ …`, **CNV-18**), the episode's reply
@@ -1815,9 +1816,11 @@ Nothing here calls the model.
   ids of the episodes it came from (at least one: `Memories` refuses a memory without), and `retired` empty or
   why. An `answer` memory's gist is a question asked on its own, its text the answer, and it has `lasts`: `day`,
   `month` or `always`.
-- **REM-4** `Memories.recall(request)` gives the memories not retired and the fresh episodes (not dreamt) that
-  hold a word of the request (BM25), or, when the embedding model is set, whose meaning is at least
-  `RECALL_MEANING` (cosine) close; in rank order, at most `RECALL_SHOWN` (6). Each memory recalled gets
+- **REM-4** `Memories.recall(request)` gives the memories not retired and the fresh episodes (not dreamt), at
+  most `RECALL_SHOWN` (6), in rank order: when the embedding model is set, by meaning alone, those at least
+  `RECALL_MEANING` (0.65, cosine) close to the request, closest first; with no embedding model, or when embedding
+  fails, those that hold a word of the request not in `ANSWER_COMMON_WORDS` (BM25 over those words alone, so
+  sharing only "the" or "in" recalls nothing), best first. Each memory recalled gets
   `recalled` one higher and `last_recalled` now. Asked for some kinds, it gives only the memories of those kinds,
   never episodes.
 - **REM-5** A trait in `traits` is `{id, about, when, do, gist, status, sources, history}`: id `tN`, `about`
@@ -1829,7 +1832,8 @@ Nothing here calls the model.
   is confirmed when the person said yes, when the person stated it in their own words, or when it rests on at
   least `TRAIT_OBVIOUS_SOURCES` (3) episodes. Only the person's own words retire a trait or change a confirmed one:
   a build never does.
-- **REM-6** `Talk.reply` adds "What you remember" (each recalled line) to `CHAT_SYSTEM` only
+- **REM-6** `Talk.reply` adds "What you remember" (each recalled line; an `answer` memory as its question → its
+  answer, an answer the person accepted, as a `tool` memory shows its request → its line) to `CHAT_SYSTEM` only
   when there is some; `Shell.propose` adds the recalled `tool` memories (never episodes: the instruction's thread
   holds its own history) to `COMMAND_SYSTEM` the same way. With nothing recalled, the prompt is unchanged. The model answers unless an answer memory does (**REM-12**).
 - **REM-7** `tinker memory [PAGE]` lists the memories not retired, newest `last_seen` first, a page at a time,
@@ -2029,13 +2033,17 @@ the person (**INT**).
   command (`rm …` in a reply is advice, not "Deleted"); a routed episode is gisted as the command Tinker chose,
   never as its result. The code picks the episodes that
   may become answers, a question answered in words (no command run, none routed, no instruction proposed or run
-  (**INS-4**), not answered from memory, not failed), and names them
-  in the batch as `questions`; the model gives each only its `lasts` (`{lasts: {id: lasts}}`): always for a fact
+  (**INS-4**), not answered from memory, not failed), and, when there are any, asks `DREAM_LASTS_SYSTEM` in a
+  call of its own, apart from the consolidate call (whose other episodes and memories make the small model say
+  never to lasting answers, `experiments/lasts/report.md`), with only those episodes, as in the batch, and no
+  memories; the model gives each only its `lasts` (`{lasts: {id: lasts}}`): always for a fact
   that does not change (a mountain's height, a date in history), month for one that changes slowly (a price, a
   version), day for news or weather, never for what is read off right now (the time, the RAM). An id or value
-  the code cannot read is dropped. Each one with a lasts other than never becomes an
-  `answer` memory whose gist is the episode's message as sent and whose text is its reply; when a living answer
-  memory already answers that message (**REM-12**), it is updated instead, with the new text and lasts. An add of
+  the code cannot read, or an id not among those episodes, is dropped; so is a `lasts` in the consolidate
+  reply. A lasts call that fails or cannot be read makes no answers. Each one with a lasts other than never becomes an
+  `answer` memory whose gist is the episode's message as sent, or the message it `corrects` (**REM-1**) when it
+  corrects one, so the answer the person corrected to stands under the question they first asked, and whose text
+  is its reply; when a living answer memory already answers that question (**REM-12**), it is updated instead, with the new text and lasts. An add of
   kind `answer` from the model is dropped, and so is its update or retire of an `answer` memory; a plain question and answer makes no `person` memory; a change that
   cites none, or an id outside the batch, is dropped. An add starts at strength 1, a confirm adds 1 and makes `last_seen`
   now; an add like a living memory of its kind (alike, **KNW-11**: words `SAME_FACT_SIMILARITY` or meaning

@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 import pytest
-from conftest import ask, confirmed_trait, quick_model_replying, replying
+from conftest import ask, confirmed_trait, quick_model_replying
 
 from tinkerkit.build.project import TrackedWork, ending
 from tinkerkit.jobs import Jobs, Queue
@@ -52,6 +52,25 @@ def dream(phase=lambda step: None):
 
 def stored(memory_id):
     return Home.store().get(Memories.MEMORIES, memory_id)
+
+
+def replying(monkeypatch, *replies, lasts=None):
+    queue = list(replies)
+
+    def reply(messages):
+        if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM:
+            return json.dumps({"lasts": lasts or {}})
+        return json.dumps(queue.pop(0))
+
+    return quick_model_replying(monkeypatch, reply)
+
+
+def lasts_asked(asked):
+    return [
+        json.loads(messages[1]["content"])
+        for messages in asked
+        if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM
+    ]
 
 
 def dream_events():
@@ -157,9 +176,9 @@ def question(message="what is the capital of France?", reply="Paris.", **changes
 
 
 @pytest.mark.spec("DRM-3")
-def test_consolidate_names_the_questions_and_adds_an_answer_with_its_lasts(home_store, monkeypatch):
+def test_dream_asks_how_long_each_question_lasts_and_adds_an_answer_with_its_lasts(home_store, monkeypatch):
     asked = question()
-    asked_model = replying(monkeypatch, {"lasts": {asked["id"]: "month"}})
+    replying(monkeypatch, {}, lasts={asked["id"]: "month"})
     dream().consolidate(NOW)
     memory = memories().living()[0]
     assert (memory["kind"], memory["gist"], memory["text"], memory["lasts"], memory["sources"]) == (
@@ -169,11 +188,67 @@ def test_consolidate_names_the_questions_and_adds_an_answer_with_its_lasts(home_
         "month",
         [asked["id"]],
     )
-    assert json.loads(asked_model[0][1]["content"])["questions"] == [asked["id"]]
 
 
 @pytest.mark.spec("DRM-3")
-def test_consolidate_makes_no_answer_from_commands_memory_never_or_the_model(home_store, monkeypatch):
+def test_lasts_is_asked_apart_with_only_the_questions_and_no_memories(home_store, monkeypatch):
+    memories().add("person", "files", "likes to list the files", ["e0"], EARLIER)
+    ran = question("list the files", "a.py.", commands=[])
+    asked = question()
+    asked_model = replying(monkeypatch, {})
+    dream().consolidate(NOW)
+    assert lasts_asked(asked_model) == [
+        {"episodes": [dream_module.by_speaker(asked)], "questions": [asked["id"]]}
+    ]
+    consolidate = json.loads(asked_model[0][1]["content"])
+    assert asked_model[0][0]["content"] == Prompts.DREAM_CONSOLIDATE_SYSTEM
+    assert [shown["id"] for shown in consolidate["episodes"]] == [ran["id"], asked["id"]]
+    assert "questions" not in consolidate
+
+
+@pytest.mark.spec("DRM-3")
+def test_dream_asks_no_lasts_when_no_question_was_answered_in_words(home_store, monkeypatch):
+    question("list the files", "a.py.", commands=[])
+    asked_model = replying(monkeypatch, {})
+    dream().consolidate(NOW)
+    assert len(asked_model) == 1
+    assert lasts_asked(asked_model) == []
+
+
+@pytest.mark.spec("DRM-3")
+def test_the_lasts_prompt_says_how_long_an_answer_holds_and_the_consolidate_prompt_does_not():
+    assert "always for a fact that does not change" in Prompts.DREAM_LASTS_SYSTEM
+    assert Prompts.DREAM_LASTS_SYSTEM.endswith('{"lasts":{"e1":"always|month|day|never"}}')
+    assert "lasts" not in Prompts.DREAM_CONSOLIDATE_SYSTEM
+    assert Prompts.DREAM_CONSOLIDATE_SYSTEM.count('"gists":{"e1":"..."}}') == 1
+
+
+@pytest.mark.spec("DRM-3")
+def test_lasts_in_the_consolidate_reply_makes_no_answer(home_store, monkeypatch):
+    asked = question()
+    replying(monkeypatch, {"lasts": {asked["id"]: "always"}})
+    dream().consolidate(NOW)
+    assert memories().living() == []
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_failed_lasts_call_makes_no_answers_but_the_batch_is_dreamt(home_store, monkeypatch):
+    asked = question()
+
+    def reply(messages):
+        if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM:
+            raise OllamaError("down")
+        return json.dumps({"gists": {asked["id"]: "asked the capital of France"}})
+
+    quick_model_replying(monkeypatch, reply)
+    dream().consolidate(NOW)
+    assert memories().living() == []
+    assert Scratchpad.fresh() == []
+    assert Home.store().get(Scratchpad.EPISODES, asked["id"])["gist"] == "asked the capital of France"
+
+
+@pytest.mark.spec("DRM-3")
+def test_dream_makes_no_answer_from_commands_memory_never_or_the_model(home_store, monkeypatch):
     plain = question()
     ran = question("free space?", "9 GB.", commands=[])
     recalled = question("my shell?", "zsh.", status="remembered")
@@ -190,18 +265,18 @@ def test_consolidate_makes_no_answer_from_commands_memory_never_or_the_model(hom
                     "lasts": "always",
                 }
             ],
-            "lasts": {
-                ran["id"]: "always",
-                recalled["id"]: "always",
-                changing["id"]: "never",
-                plain["id"]: "week",
-                "e99": "always",
-            },
+        },
+        lasts={
+            ran["id"]: "always",
+            recalled["id"]: "always",
+            changing["id"]: "never",
+            plain["id"]: "week",
+            "e99": "always",
         },
     )
     dream().consolidate(NOW)
     assert memories().living() == []
-    assert json.loads(asked_model[0][1]["content"])["questions"] == [plain["id"], changing["id"]]
+    assert lasts_asked(asked_model)[0]["questions"] == [plain["id"], changing["id"]]
 
 
 @pytest.mark.spec("DRM-3")
@@ -239,7 +314,7 @@ def test_consolidate_recalls_no_answer_memories(home_store, monkeypatch):
 def test_consolidate_updates_the_living_answer_to_the_same_message(home_store, monkeypatch):
     kept = memories().add("answer", "what is the capital of France?", "Lyon.", ["e0"], EARLIER, "day")
     asked = question()
-    replying(monkeypatch, {"lasts": {asked["id"]: "always"}})
+    replying(monkeypatch, {}, lasts={asked["id"]: "always"})
     dream().consolidate(NOW)
     [memory] = memories().living()
     assert (memory["id"], memory["text"], memory["lasts"], memory["sources"], memory["last_seen"]) == (
@@ -248,6 +323,37 @@ def test_consolidate_updates_the_living_answer_to_the_same_message(home_store, m
         "always",
         ["e0", asked["id"]],
         NOW.isoformat(timespec="seconds"),
+    )
+
+
+@pytest.mark.spec("DRM-3")
+def test_consolidate_puts_a_correcting_answer_under_the_question_first_asked(home_store, monkeypatch):
+    corrected = question(
+        "no, I meant the capital of Spain", "Madrid.", corrects="what is the capital of France?"
+    )
+    replying(monkeypatch, {}, lasts={corrected["id"]: "always"})
+    dream().consolidate(NOW)
+    [memory] = memories().living()
+    assert (memory["gist"], memory["text"], memory["sources"]) == (
+        "what is the capital of France?",
+        "Madrid.",
+        [corrected["id"]],
+    )
+
+
+@pytest.mark.spec("DRM-3")
+def test_consolidate_updates_the_living_answer_to_the_corrected_question(home_store, monkeypatch):
+    kept = memories().add("answer", "what is the capital of France?", "Lyon.", ["e0"], EARLIER, "day")
+    corrected = question("no, the real capital", "Paris.", corrects="what is the capital of France?")
+    replying(monkeypatch, {}, lasts={corrected["id"]: "always"})
+    dream().consolidate(NOW)
+    [memory] = memories().living()
+    assert (memory["id"], memory["gist"], memory["text"], memory["lasts"], memory["sources"]) == (
+        kept["id"],
+        "what is the capital of France?",
+        "Paris.",
+        "always",
+        ["e0", corrected["id"]],
     )
 
 
@@ -278,15 +384,13 @@ def test_consolidate_stores_the_gist_of_each_batch_episode(home_store, monkeypat
 
 
 @pytest.mark.spec("DRM-3")
-def test_consolidate_drops_gists_and_lasts_not_given_as_maps_of_strings(home_store, monkeypatch):
+def test_dream_drops_gists_and_lasts_not_given_as_maps_of_strings(home_store, monkeypatch):
     first = episode()
     asked = question()
     replying(
         monkeypatch,
-        {
-            "gists": [{"id": first["id"], "gist": "listed 12 files"}],
-            "lasts": {asked["id"]: ["always"]},
-        },
+        {"gists": [{"id": first["id"], "gist": "listed 12 files"}]},
+        lasts={asked["id"]: ["always"]},
     )
     dream().consolidate(NOW)
     assert "gist" not in Home.store().get(Scratchpad.EPISODES, first["id"])
@@ -506,7 +610,11 @@ def test_batches_go_chat_by_chat_at_most_the_batch_size(home_store, monkeypatch)
     episode("console")
     asked = replying(monkeypatch, {}, {}, {})
     dream().consolidate(NOW)
-    sizes = [len(json.loads(messages[1]["content"])["episodes"]) for messages in asked]
+    sizes = [
+        len(json.loads(messages[1]["content"])["episodes"])
+        for messages in asked
+        if messages[0]["content"] == Prompts.DREAM_CONSOLIDATE_SYSTEM
+    ]
     assert sizes == [DREAM_BATCH_EPISODES, 1, 1]
     assert Scratchpad.fresh() == []
 
@@ -515,7 +623,7 @@ def test_batches_go_chat_by_chat_at_most_the_batch_size(home_store, monkeypatch)
 def test_a_reply_that_cannot_be_read_leaves_its_batch_fresh(home_store, monkeypatch):
     first = episode("telegram:1")
     episode("console")
-    replies = iter(["no json here", "{}"])
+    replies = iter(["no json here", "{}", "{}"])
     quick_model_replying(monkeypatch, lambda messages: next(replies))
     dream().consolidate(NOW)
     assert [item["id"] for item in Scratchpad.fresh()] == [first["id"]]

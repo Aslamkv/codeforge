@@ -147,23 +147,36 @@ class Dream:
                     self.logged(
                         "consolidate", *change(self.memories, unsound).made(item, item["sources"], now)
                     )
-        self.answers(batch, reply, now)
+        self.answers(batch, now)
         Scratchpad.dreamt(ids, now, self.episode_gists(reply, ids))
         self.state["dreamt"] += [episode["id"] for episode in batch]
 
-    def answers(self, batch, reply, now):
+    def answers(self, batch, now):
         questions = {episode["id"]: episode for episode in answered_in_words(batch)}
+        if not questions:
+            return
+        reply = asked(
+            Prompts.DREAM_LASTS_SYSTEM,
+            json.dumps(
+                {
+                    "episodes": [by_speaker(episode) for episode in questions.values()],
+                    "questions": list(questions),
+                },
+                ensure_ascii=False,
+            ),
+        )
+        if not isinstance(reply, dict):
+            return
         for episode_id, lasts in mapped(reply.get("lasts")).items():
             episode = questions.get(episode_id)
             if episode and lasts_found("answer", lasts):
                 self.logged("consolidate", *self.answered(episode, lasts, now))
 
     def answered(self, episode, lasts, now):
-        same = self.memories.same_answer(episode["message"])
+        asked = episode.get("corrects") or episode["message"]
+        same = self.memories.same_answer(asked)
         if not same:
-            return "add", self.memories.add(
-                "answer", episode["message"], episode["reply"], [episode["id"]], now, lasts
-            )
+            return "add", self.memories.add("answer", asked, episode["reply"], [episode["id"]], now, lasts)
         return "update", self.memories.update(
             same["id"],
             {
@@ -189,7 +202,6 @@ class Dream:
         return json.dumps(
             {
                 "episodes": [by_speaker(episode) for episode in batch],
-                "questions": [episode["id"] for episode in answered_in_words(batch)],
                 "memories": shown([living[index] for index in related]),
             },
             ensure_ascii=False,

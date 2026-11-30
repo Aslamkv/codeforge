@@ -4632,6 +4632,31 @@ def test_a_correction_after_the_correction_time_leaves_the_chat_episode(talking,
     assert answered_then(desk, channel, fake_ollama, monkeypatch, "no, I meant tomorrow") == ["answered"]
 
 
+def answered_twice(desk, channel, fake_ollama, then):
+    learned_route(pattern_of(WEATHER), "none", confirmed=True)
+    learned_route(pattern_of(then), "none", confirmed=True)
+    fake_ollama.reply("Sunny.")
+    say(desk, channel, WEATHER)
+    wait_until(lambda: any("Sunny." in text for text in channel.texts()))
+    fake_ollama.reply("Rainy.", times=2)
+    say(desk, channel, then)
+    wait_until(lambda: any("Rainy." in text for text in channel.texts()))
+    wait_until(lambda: newest_episode()["message"] == then)
+    return newest_episode()
+
+
+@pytest.mark.spec("REM-1", "RTE-7")
+def test_a_chat_episode_that_corrects_the_last_keeps_its_message(talking):
+    desk, channel, fake_ollama = talking
+    assert answered_twice(desk, channel, fake_ollama, "no, I meant tomorrow")["corrects"] == WEATHER
+
+
+@pytest.mark.spec("REM-1")
+def test_a_chat_episode_that_corrects_nothing_keeps_it_empty(talking):
+    desk, channel, fake_ollama = talking
+    assert answered_twice(desk, channel, fake_ollama, "tell me a joke")["corrects"] == ""
+
+
 @pytest.mark.spec("REM-1")
 def test_an_unrelated_message_after_a_chat_answer_leaves_its_episode(talking, monkeypatch):
     desk, channel, fake_ollama = talking

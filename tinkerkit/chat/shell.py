@@ -478,7 +478,7 @@ def remembered_part(recalled):
 
 
 def recalled_line(item):
-    if item.get("kind") == "tool":
+    if item.get("kind") in ("tool", "answer"):
         return f"{item['gist']} → {item['text']}"
     if item["id"].startswith("m"):
         return item["gist"]

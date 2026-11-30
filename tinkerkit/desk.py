@@ -1146,7 +1146,9 @@ class Desk:
 
     def heard(self, message):
         now = datetime.datetime.now()
-        if not (self.feedback.proposes(message.chat) or message.text.split() in PROPOSAL_ANSWERS):
+        if self.feedback.proposes(message.chat) or message.text.split() in PROPOSAL_ANSWERS:
+            self.episodes.heard_answer(message.chat)
+        else:
             self.episodes.heard(message.chat, message.text, now)
         self.feedback.heard(message.chat, message.text, now)
 
@@ -1333,7 +1335,13 @@ class Desk:
         return RoutedMessage(message, said, matched.route)
 
     def routed_line_answered(self, message, reply):
-        episode = answered_episode(message.heard, [reply], [message.text], message.route["id"])
+        episode = answered_episode(
+            message.heard,
+            [reply],
+            [message.text],
+            message.route["id"],
+            self.episodes.corrects(message.chat),
+        )
         kept = Scratchpad.write(episode)
         self.episodes.kept(message.chat, kept["id"], message.heard.text, datetime.datetime.now())
 
@@ -2298,10 +2306,16 @@ class RoutedMessage(Message):
         self.heard, self.route = heard, route
 
 
-def answered_episode(message, reply, lines, route=""):
+def answered_episode(message, reply, lines, route="", corrects=""):
     said = reply[0] if reply else ""
     failed = not said or said.startswith("⚠️")
-    episode = {"chat": message.chat, "message": message.text, "reply": said, "route": route}
+    episode = {
+        "chat": message.chat,
+        "message": message.text,
+        "reply": said,
+        "route": route,
+        "corrects": corrects,
+    }
     routed = {"routed": lines} if lines else {}
     instruction = {"instruction": True} if isinstance(said, InstructionReply) else {}
     return dict(episode, **routed, **instruction, status=reply_status(said, failed))
@@ -2566,6 +2580,9 @@ class NoEpisodes:
     def kept(self, chat, episode_id, text, now, memory_id=""):
         pass
 
+    def corrects(self, chat):
+        return ""
+
 
 class Talk:
     def __init__(
@@ -2636,7 +2653,10 @@ class Talk:
             on_shown(note)
 
     def keep_episode(self, message, reply, lines, route):
-        kept = Scratchpad.write(answered_episode(message, reply, lines, route["id"] if route else ""))
+        corrects = self.episodes.corrects(message.chat)
+        kept = Scratchpad.write(
+            answered_episode(message, reply, lines, route["id"] if route else "", corrects)
+        )
         self.episodes.kept(
             message.chat, kept["id"], message.text, datetime.datetime.now(), answered_from(reply)
         )

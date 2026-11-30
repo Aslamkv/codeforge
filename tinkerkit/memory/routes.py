@@ -342,6 +342,7 @@ class RouteFeedback:
 
 class KeptEpisode(NamedTuple):
     episode_id: str
+    text: str
     pattern: str
     at: object
     memory_id: str
@@ -351,10 +352,17 @@ class ChatEpisodes:
     def __init__(self, known):
         self.known = known
         self.since_heard = {}
+        self.corrected = {}
 
     def kept(self, chat, episode_id, text, now, memory_id=""):
-        episode = KeptEpisode(episode_id, mask(text, self.known()).pattern, now, memory_id)
+        episode = KeptEpisode(episode_id, text, mask(text, self.known()).pattern, now, memory_id)
         self.since_heard.setdefault(chat, []).append(episode)
+
+    def corrects(self, chat):
+        return self.corrected.get(chat, "")
+
+    def heard_answer(self, chat):
+        self.corrected.pop(chat, None)
 
     def fail(self, chat):
         failed(self.since_heard.pop(chat, []))
@@ -364,11 +372,9 @@ class ChatEpisodes:
 
     def heard(self, chat, text, now):
         kept = self.since_heard.pop(chat, [])
-        if (
-            kept
-            and (now - kept[-1].at).total_seconds() <= ROUTE_CORRECTION_SECONDS
-            and self.undoes(kept[0], text)
-        ):
+        in_time = kept and (now - kept[-1].at).total_seconds() <= ROUTE_CORRECTION_SECONDS
+        self.corrected[chat] = kept[0].text if in_time and is_word_correction(text) else ""
+        if in_time and self.undoes(kept[0], text):
             failed(kept)
 
     def undoes(self, first, text):
@@ -387,11 +393,17 @@ def failed(episodes):
 
 
 def is_correction(text):
-    if text.split() in PROPOSAL_ANSWERS:
-        return False
+    return is_command_correction(text) or is_word_correction(text)
+
+
+def is_command_correction(text):
+    return text.startswith("/") and text.split() not in PROPOSAL_ANSWERS
+
+
+def is_word_correction(text):
     words = text.lower().split()
     first = words[0].strip(TRAILING_PUNCTUATION) if words else ""
-    return text.startswith("/") or first == "no" or words[:2] == ["i", "meant"]
+    return first == "no" or words[:2] == ["i", "meant"]
 
 
 def instructs(line):
