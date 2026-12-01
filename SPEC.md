@@ -1257,7 +1257,11 @@ The terminal and the chats are one conversation: the same commands, the same ans
   shows what it deletes and waits for `/confirm` (**SET-8**), but `clear chat`, which deletes no record (the history
   keeps it), is done at once. `/exit` in a chat asks first, as Tinker cannot be started again from there (the terminal's
   closes at once, **CNV-6**); the person's `/exit` and `/confirm` are taken out at once, and the question as Tinker ends
-  (its status says it no longer listens). The preview of a deletion is what `tinker` printed (its stdout); a preview
+  (its status says it no longer listens). `/reboot`, at the terminal or in a chat, is done at once, asking nothing,
+  as Tinker comes back by itself: Tinker ends as `/exit` does but hands no goodbye, the terminal left as it was before
+  Tinker read it, and its process is replaced by a fresh `tinker` with the same arguments, so code changed since it
+  started takes effect; jobs go on (**JOB-9**), and the fresh Tinker clears each chat and sends its banner as it starts
+  (**CNV-7**). The preview of a deletion is what `tinker` printed (its stdout); a preview
   that fails (an unknown number: `No reading #15`) is the answer, and nothing waits for `/confirm`. The plan
   that waits is kept without the lines on what to send next: the chat never filters `tinker`'s text. The conversation
   that sends a command that starts or goes on with a job (a `job` command, `/confirm`, `/amend`, `rename`, `resume`,

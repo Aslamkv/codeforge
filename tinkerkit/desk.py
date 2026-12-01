@@ -10,6 +10,7 @@ lazy import datetime
 lazy import json
 lazy import shlex
 lazy import subprocess
+lazy import termios
 lazy import threading
 lazy import time
 lazy from pathlib import Path
@@ -811,10 +812,12 @@ class Desk:
         self.stop_question = None
         self.exercise_reporter = None
         self.echo_to_terminal = not self.consoles
+        self.leaving = Exiting()
         if threading.current_thread() is threading.main_thread():
             signal.signal(JOB_STOP_SIGNAL, stop_answers)
 
     def run(self):
+        terminal = terminal_mode()
         self.claim_chats()
         self.hosting = Runner.host()
         self.open_banner()
@@ -831,11 +834,12 @@ class Desk:
         except KeyboardInterrupt:
             self.close_channels()
             self.stop_task()
-            self.say_goodbye()
+            self.leaving.part(self)
             if not self.consoles:
                 say.title("Stopped listening.", "🛑")
         finally:
             Desk.unload_models()
+        self.leaving.after(terminal)
 
     @staticmethod
     def unload_models():
@@ -1534,7 +1538,12 @@ class Desk:
             "instruct": lambda: self.instruct(channel, message),
             "instructions": lambda: self.instructions(channel, message.chat, words),
             **{word: lambda: self.ask_to_exit(channel, message.chat, command) for word in EXIT_WORDS},
+            "reboot": lambda: self.reboot(),
         }
+
+    def reboot(self):
+        self.leaving = Rebooting()
+        self.close_channels()
 
     def run_app_apart(self, channel, message):
         threading.Thread(
@@ -3089,3 +3098,30 @@ def built_project(name=""):
 def first_lines(text, count):
     lines = text.splitlines()
     return "\n".join(lines[:count] + ([f"… {len(lines) - count} more lines"] if len(lines) > count else []))
+
+
+class Exiting:
+    def part(self, desk):
+        desk.say_goodbye()
+
+    def after(self, terminal):
+        pass
+
+
+class Rebooting(Exiting):
+    def part(self, desk):
+        pass
+
+    def after(self, terminal):
+        restore_terminal(terminal)
+        command = tinker_command()
+        os.execv(command[0], command + sys.argv[1:])
+
+
+def terminal_mode():
+    return termios.tcgetattr(0) if os.isatty(0) else None
+
+
+def restore_terminal(mode):
+    if mode is not None:
+        termios.tcsetattr(0, termios.TCSADRAIN, mode)

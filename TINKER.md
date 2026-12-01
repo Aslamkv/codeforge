@@ -194,7 +194,8 @@ deletion still asks first and a build still waits at its plan. The same goes for
 use it to generate images` learns it, and `generate an image of a shark` then runs it. A question about what
 Tinker has, like `which model is in use?`, is answered in words, and so is how to use one of its commands
 (`how do I learn a skill?`). A chat answer is words only: when you ask for something done or looked up now, it
-offers `/instruct` for it, which asks first. `/exit` (or Ctrl-D) ends it:
+offers `/instruct` for it, which asks first. `/exit` (or Ctrl-D) ends it; `/reboot` swaps in a fresh Tinker at
+once, so code changed since it started takes effect, while jobs go on:
 
 ```sh
 tinker

@@ -785,6 +785,15 @@ COMMANDS = [
         cli=False,
     ),
     Command(
+        "reboot",
+        "Talk",
+        "reboot",
+        "start Tinker afresh, so changed code takes effect",
+        kind="own",
+        chat=True,
+        cli=False,
+    ),
+    Command(
         "channel",
         "Channels",
         "channel ACTION",

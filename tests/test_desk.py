@@ -952,6 +952,59 @@ def test_a_command_that_deletes_and_exit_ask_first(desk):
     wait_until(lambda: channel.closed)
 
 
+def rebooted(monkeypatch):
+    happened = []
+    monkeypatch.setattr(desk_module, "terminal_mode", lambda: "as before")
+    monkeypatch.setattr(desk_module, "restore_terminal", lambda mode: happened.append(("restore", mode)))
+    monkeypatch.setattr(
+        desk_module.os, "execv", lambda path, arguments: happened.append(("exec", path, arguments))
+    )
+    monkeypatch.setattr(sys, "argv", [sys.argv[0], "channel", "start"])
+    return happened
+
+
+def exec_again():
+    command = desk_module.tinker_command()
+    return ("exec", command[0], command + ["channel", "start"])
+
+
+@pytest.mark.spec("CNV-9")
+def test_reboot_in_a_chat_asks_nothing_hands_no_goodbye_and_execs_tinker_with_the_same_arguments(
+    desk, home_store, monkeypatch
+):
+    monkeypatch.setattr(desk_module, "ENDED_LOOK_SECONDS", 0.05)
+    handed, happened = goodbyes_handed(monkeypatch), rebooted(monkeypatch)
+    channel = Listening("bot", inbox=[Message("1", "/reboot", id=1)])
+    Desk([channel], Path.cwd()).run()
+    assert channel.closed and handed == []
+    assert not any("Stop Tinker?" in text for text in channel.texts())
+    assert happened == [("restore", "as before"), exec_again()]
+    channel.claimed.close()
+
+
+@pytest.mark.spec("CNV-9")
+def test_reboot_at_the_terminal_restores_it_and_execs_tinker_with_the_same_arguments(monkeypatch):
+    handed, happened = typed_at_the_terminal(monkeypatch, "/reboot")
+    assert handed == [] and happened == [("restore", "as before"), exec_again()]
+
+
+@pytest.mark.spec("CNV-9")
+def test_exit_neither_restores_nor_execs(monkeypatch):
+    _, happened = typed_at_the_terminal(monkeypatch, "/exit")
+    assert happened == []
+
+
+def typed_at_the_terminal(monkeypatch, line):
+    colour_terminal(monkeypatch, 80)
+    typing(monkeypatch, line)
+    handed, happened = goodbyes_handed(monkeypatch), rebooted(monkeypatch)
+    monkeypatch.setattr(desk_module, "ENDED_LOOK_SECONDS", 0.05)
+    desk = Desk([ConsoleChannel()], Path.cwd())
+    monkeypatch.setattr(desk.talk, "warm", lambda: None)
+    desk.run()
+    return handed, happened
+
+
 @pytest.mark.spec("CNV-9")
 def test_a_deletion_whose_preview_fails_answers_with_the_error_and_waits_for_nothing(desk, monkeypatch):
     desk, channel, _ = desk
