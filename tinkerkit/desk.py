@@ -2304,9 +2304,13 @@ def shown_output(output):
 def replied_commands(reply):
     lines = [line.strip().strip("`").strip() for line in reply.splitlines()]
     lines = [line for line in lines if line]
-    if lines and all(line.startswith("/") and command_of(line) for line in lines):
-        return lines
+    if lines and all(line.startswith("/") and command_of(line) not in ("", "confirm") for line in lines):
+        return [without_yes(line) for line in lines]
     return glance_in_sentence(reply)
+
+
+def without_yes(line):
+    return re.sub(r"\s+--yes(?=\s|$)", "", line)
 
 
 class RoutedMessage(Message):

@@ -1373,7 +1373,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
   keeps only its lines that start with `/` and that `command_of` gives a command (or skill) for that the route
   call named; any other line is dropped; a reply left with no line runs the route call's lines as it gave them
   instead, each with `/` added when it has none. A reply whose every line, with or without backticks, is one that `command_of`
-  gives a command for is not shown, and neither is a glance's line inside a sentence. A glance's line, a line
+  gives a command for, other than `confirm` (only the person answers what waits), is not shown, and neither is a
+  glance's line inside a sentence; such a line runs without `--yes`, which only the person gives. A glance's line, a line
   from a confirmed route and a deletion's line run at once, in turn: a deletion still asks first (**SET-8**) and a
   build still waits at its plan (**CNV-9**); any other line, from the model or a candidate route, is proposed first
   (**RTE-6**). A glance asked for this way is answered in words (**CNV-12**), with one more model

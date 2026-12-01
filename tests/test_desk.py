@@ -594,6 +594,17 @@ def test_a_chat_reply_that_is_a_command_line_is_run_at_once(desk, monkeypatch):
     assert handled == ["/system time", "/system date", "/system time and /system date", "/system time"]
 
 
+@pytest.mark.spec("CNV-18")
+def test_a_chat_reply_never_confirms_or_skips_the_ask_for_the_person(desk, monkeypatch):
+    desk, channel, _ = desk
+    chat = chatted(desk, channel, monkeypatch, [])
+    handled = []
+    monkeypatch.setattr(desk, "answer", lambda message, channel: handled.append(message.text))
+    chat("/clear memory --yes", lambda last: handled == ["/clear memory"])
+    chat("/clear memory\n/confirm", lambda last: last.startswith("/clear memory\n/confirm"))
+    assert handled == ["/clear memory"]
+
+
 @pytest.mark.spec("REM-1")
 def test_each_chat_request_writes_one_episode(desk, monkeypatch):
     from tinkerkit.memory.memories import Scratchpad
