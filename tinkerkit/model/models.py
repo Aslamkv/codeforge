@@ -738,6 +738,14 @@ class Models:
         return QuickModel(name, options, False if settings.get("think") not in (None, False) else None)
 
     @staticmethod
+    def quick_prompt_chars(system):
+        name = Config.get("model")
+        if not name:
+            return None
+        settings = Models.settings(name) or STANDIN_SETTINGS
+        return int(settings["max_prompt_tokens"] * settings["chars_per_token"]) - len(system)
+
+    @staticmethod
     def quick_reply(messages, tokens, think=None, temperature=None):
         name, options, quick_think = Models.quick()
         data = Ollama.chat(

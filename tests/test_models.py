@@ -112,6 +112,17 @@ def test_quick_calls_use_stand_in_settings_for_a_model_never_measured(tinker_hom
     assert Models.quick() == ("m", {"num_ctx": STANDIN_SETTINGS["num_ctx"]}, None)
 
 
+@pytest.mark.spec("DRM-3")
+def test_the_quick_prompt_budget_is_the_prompt_tokens_in_chars_less_the_system(measured_model):
+    budget = int(MEASURED["max_prompt_tokens"] * MEASURED["chars_per_token"])
+    assert Models.quick_prompt_chars("rules") == budget - len("rules")
+    Config.save(**{"model": "m"})
+    standin = int(STANDIN_SETTINGS["max_prompt_tokens"] * STANDIN_SETTINGS["chars_per_token"])
+    assert Models.quick_prompt_chars("") == standin
+    Config.save(**{"model": None})
+    assert Models.quick_prompt_chars("rules") is None
+
+
 @pytest.mark.spec("MOD-23")
 def test_quick_reply_sends_images_as_they_are(measured_model, fake_ollama, tinker_home):
     seen = [{"role": "user", "content": "what is this?", "images": ["aGk=", "Ynll"]}]

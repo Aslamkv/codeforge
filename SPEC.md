@@ -1816,7 +1816,7 @@ Nothing here calls the model.
   ids of the episodes it came from (at least one: `Memories` refuses a memory without), and `retired` empty or
   why. An `answer` memory's gist is a question asked on its own, its text the answer, and it has `lasts`: `day`,
   `month` or `always`.
-- **REM-4** `Memories.recall(request)` gives the memories not retired and the fresh episodes (not dreamt), at
+- **REM-4** `Memories.recall(request)` gives the memories not retired and the fresh episodes (not dreamt) not `failed` (**REM-1**), at
   most `RECALL_SHOWN` (6), in rank order: when the embedding model is set, by meaning alone, those at least
   `RECALL_MEANING` (0.65, cosine) close to the request, closest first; with no embedding model, or when embedding
   fails, those that hold a word of the request not in `ANSWER_COMMON_WORDS` (BM25 over those words alone, so
@@ -1943,7 +1943,8 @@ model.
   (**REM-12**) is no quiet yes and teaches no route. A no retires the candidate that gave it (a model line keeps
   nothing), and so do an amend, a left routed `/instruct` and a routed line that ran and exited nonzero (no quiet
   yes). A correction is the chat's next message within `ROUTE_CORRECTION_SECONDS` (120) that is a `/command`
-  other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or starts with `no` or
+  other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or `/help` (it asks,
+  never corrects) or starts with `no` or
   `I meant`: it retires the route used
   (why: the correction), and a `/command` correction adds a candidate from the message's pattern to that line
   (source `correction`). A confirmed route's line runs at once and counts a use. A reply the model failed to give
@@ -2019,9 +2020,18 @@ the person (**INT**).
 - **DRM-2** `Dream.run()` goes through its steps in turn, consolidate, revise, decay, traits, merge traits (**DRM-12**),
   merge principles (**DRM-13**), gists, reflect (**DRM-11**) and compact (**DRM-14**), each saved
   when done in `dream`/`state`, so a dream that goes on skips the steps done; its tracker's `doing` names the
-  step. With no model in use it changes nothing and ends saying no model is in use and `tinker model NAME` picks
-  one.
-- **DRM-3** Consolidate takes the fresh episodes chat by chat, at most `DREAM_BATCH_EPISODES` (12) to a call.
+  step. With no model in use, or Ollama out of reach when it starts, it changes nothing and ends blocked saying
+  so: no model in use names `tinker model NAME` to pick one, out of reach names Ollama's URL.
+- **DRM-3** Consolidate takes the fresh episodes chat by chat, at most `DREAM_BATCH_EPISODES` (12) to a call,
+  and fewer when more would not fit the quick model's prompt: a batch closes before the episode whose JSON would
+  take it past the budget (the model's `max_prompt_tokens` × `chars_per_token`, less the system prompt), and an
+  episode over the budget alone goes in a batch of its own with its message and reply digested to fit: each is
+  split into segments that fit, `DREAM_DIGEST_SYSTEM` summarizes each segment keeping its numbers, names and
+  conclusion, and the joined summaries are summarized again until they fit; a digest call that fails leaves the
+  text cut to fit instead. The recalled memories the batch shows count in its budget: they fill what its
+  episodes leave, best ranked first; a memory whose text does not fit is shown by its gist alone, and the lowest
+  ranked that still do not fit are left out. The lasts call is split and digested the same way, its budget less
+  `DREAM_LASTS_SYSTEM`.
   Each episode of the batch keeps its id, chat and time and names who each other part came from: `person`
   holds what the person said (its message, request or task), `tinker` all Tinker said and did (its reply,
   commands, output, status), so a person memory rests only on the person's own words.
@@ -2035,7 +2045,7 @@ the person (**INT**).
   may become answers, a question answered in words (no command run, none routed, no instruction proposed or run
   (**INS-4**), not answered from memory, not failed), and, when there are any, asks `DREAM_LASTS_SYSTEM` in a
   call of its own, apart from the consolidate call (whose other episodes and memories make the small model say
-  never to lasting answers, `experiments/lasts/report.md`), with only those episodes, as in the batch, and no
+  never to lasting answers, `experiments/lasts/report.md` at 33dba44), with only those episodes, as in the batch, and no
   memories; the model gives each only its `lasts` (`{lasts: {id: lasts}}`): always for a fact
   that does not change (a mountain's height, a date in history), month for one that changes slowly (a price, a
   version), day for news or weather, never for what is read off right now (the time, the RAM). An id or value

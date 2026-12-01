@@ -24,6 +24,7 @@ INSTRUCT = "/instruct"
 CANCEL = "/cancel"
 CONFIRM = "/confirm"
 LEAVE = "/leave"
+HELP = "/help"
 PROPOSAL_ANSWERS = ([CONFIRM], [CANCEL], [LEAVE])
 
 
@@ -397,7 +398,8 @@ def is_correction(text):
 
 
 def is_command_correction(text):
-    return text.startswith("/") and text.split() not in PROPOSAL_ANSWERS
+    words = text.split()
+    return text.startswith("/") and words not in PROPOSAL_ANSWERS and words[0] != HELP
 
 
 def is_word_correction(text):

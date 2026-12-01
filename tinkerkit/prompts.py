@@ -1227,6 +1227,12 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         '{"lasts":{"e1":"always|month|day|never"}}'
     )
 
+    DREAM_DIGEST_SYSTEM = (
+        "Summarize the text in a few sentences. Keep its numbers, names and its conclusion. "
+        "Reply with only one JSON object:\n"
+        '{"summary":"..."}'
+    )
+
     DREAM_REVISE_SYSTEM = (
         "You tidy memories about a person and their computer. You get a group of similar memories, each with "
         "its id and when it was last seen. Join the ones that say the same thing into one memory, and retire "

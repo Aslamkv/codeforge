@@ -571,7 +571,8 @@ it, and "generate an image of a shark" then runs it.
 
 Tinker remembers what you do with it: each chat answer, command and build is kept as an episode. When a chat
 or command comes, it recalls the memories and fresh episodes that share a word with it (or are close in
-meaning, with an embedding model) and tells the model what it remembers.
+meaning, with an embedding model) and tells the model what it remembers. A fresh episode that went wrong (you
+corrected it, asked again or turned it down) is never recalled.
 
 A chat also keeps its thread: the last few turns of the past minutes go with each message, so `and in km?`
 follows the question before it. Asked the same question again, Tinker answers from memory without the model,
@@ -593,7 +594,9 @@ reflects on who you are and who it should be for you, from what it kept, and eac
 question with its guess at your answer. It also reflects on itself, starting from what went wrong: readings
 you turned down or that keep missing, failed chats, instructions and builds. It keeps short notes about itself
 (a note like one it has replaces it), retires a reading that keeps failing, and may queue one `learn` for a
-topic it found it lacks. A dream is a job, so it never runs over a chat or a build:
+topic it found it lacks. A dream sends the quick model only what fits its prompt: a long episode is summarized
+first, keeping its numbers, names and conclusion. With Ollama out of reach, a dream changes nothing and ends
+blocked, naming Ollama's URL. A dream is a job, so it never runs over a chat or a build:
 
 ```sh
 tinker memory                # the memories, newest first, and when the last dream was
@@ -613,7 +616,7 @@ In a chat, `memory graph` and `dream graph` send the graph as a page to open on 
 Tinker learns how you talk to it. When it isn't sure what a message means, it asks in plain words ("I think you
 want me to … Shall I?", with ✅ Yes and ❌ No buttons in Telegram). Each yes teaches it that kind of message, so
 next time it runs the command at once with no model call. A no, or a correction right after ("no, I meant …" or
-the /command you wanted), makes it unlearn that reading.
+the /command you wanted), makes it unlearn that reading; `/help` right after only asks, so it corrects nothing.
 
 `interact` (or `tinker interact` for a terminal chat already in it) opens a dialogue about the questions the
 dreams left, one at a time: Tinker says what it has been thinking, the question and its guess at your answer.

@@ -1035,6 +1035,17 @@ def test_recall_finds_memories_and_fresh_episodes_holding_a_word(home_store):
 
 
 @pytest.mark.spec("REM-4")
+def test_recall_skips_failed_fresh_episodes(home_store):
+    Scratchpad.write(chat_episode(message="build a rust game"), NOW)
+    Scratchpad.write(chat_episode(message="rust again"), NOW)
+    Scratchpad.fail("e1")
+
+    found = memories().recall("rust please", NOW)
+
+    assert [item["id"] for item in found] == ["e2"]
+
+
+@pytest.mark.spec("REM-4")
 def test_recall_matches_what_an_episode_says_not_its_bookkeeping(home_store):
     Scratchpad.write({"chat": "telegram:1", "status": "answered", "message": "hello"}, NOW)
     Scratchpad.write({"chat": "1", "steps": [{"line": "cargo build"}], "notes": ["about rust"]}, NOW)

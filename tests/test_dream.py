@@ -21,19 +21,29 @@ from tinkerkit.memory.dream import (
     MemoryGraph,
     Mind,
     asked,
+    batch_json,
+    by_speaker,
+    episode_chars,
+    gist_alone,
     show_dream,
     show_memory_graph,
     show_self,
 )
 from tinkerkit.memory.memories import Memories, Notes, Questions, Scratchpad, Traits
-from tinkerkit.model.models import Models, OllamaError
+from tinkerkit.memory.reflection import shown_memory
+from tinkerkit.model.models import Models, Ollama, OllamaError
 from tinkerkit.prompts import Prompts
 from tinkerkit.ranking import Retriever
-from tinkerkit.settings import DREAM_BATCH_EPISODES, REFLECT_THOUGHTS, Home
+from tinkerkit.settings import DREAM_BATCH_EPISODES, REFLECT_THOUGHTS, Config, Home
 from tinkerkit.store import Log
 
 NOW = datetime.datetime(2026, 11, 11, 12, 0, 0)
 EARLIER = datetime.datetime(2026, 11, 1, 9, 0, 0)
+
+
+@pytest.fixture(autouse=True)
+def ollama_in_reach(monkeypatch):
+    monkeypatch.setattr(Ollama, "installed_models", staticmethod(lambda: []))
 
 
 def episode(chat="telegram:1", message="list the files"):
@@ -54,18 +64,34 @@ def stored(memory_id):
     return Home.store().get(Memories.MEMORIES, memory_id)
 
 
-def replying(monkeypatch, *replies, lasts=None):
+def replying(monkeypatch, *replies, lasts=None, digest=None):
     queue = list(replies)
 
     def reply(messages):
         if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM:
             return json.dumps({"lasts": lasts or {}})
+        if messages[0]["content"] == Prompts.DREAM_DIGEST_SYSTEM:
+            return digest_reply(digest, json.loads(messages[1]["content"])["text"])
         return json.dumps(queue.pop(0))
 
     return quick_model_replying(monkeypatch, reply)
 
 
-def lasts_asked(asked):
+def digest_reply(digest, text):
+    if digest is None:
+        return "no summary"
+    return json.dumps({"summary": digest(text)})
+
+
+def digest_texts(asked):
+    return [
+        json.loads(messages[1]["content"])["text"]
+        for messages in asked
+        if messages[0]["content"] == Prompts.DREAM_DIGEST_SYSTEM
+    ]
+
+
+def lasts_calls(asked):
     return [
         json.loads(messages[1]["content"])
         for messages in asked
@@ -197,7 +223,7 @@ def test_lasts_is_asked_apart_with_only_the_questions_and_no_memories(home_store
     asked = question()
     asked_model = replying(monkeypatch, {})
     dream().consolidate(NOW)
-    assert lasts_asked(asked_model) == [
+    assert lasts_calls(asked_model) == [
         {"episodes": [dream_module.by_speaker(asked)], "questions": [asked["id"]]}
     ]
     consolidate = json.loads(asked_model[0][1]["content"])
@@ -212,7 +238,7 @@ def test_dream_asks_no_lasts_when_no_question_was_answered_in_words(home_store, 
     asked_model = replying(monkeypatch, {})
     dream().consolidate(NOW)
     assert len(asked_model) == 1
-    assert lasts_asked(asked_model) == []
+    assert lasts_calls(asked_model) == []
 
 
 @pytest.mark.spec("DRM-3")
@@ -276,7 +302,7 @@ def test_dream_makes_no_answer_from_commands_memory_never_or_the_model(home_stor
     )
     dream().consolidate(NOW)
     assert memories().living() == []
-    assert lasts_asked(asked_model)[0]["questions"] == [plain["id"], changing["id"]]
+    assert lasts_calls(asked_model)[0]["questions"] == [plain["id"], changing["id"]]
 
 
 @pytest.mark.spec("DRM-3")
@@ -619,6 +645,148 @@ def test_batches_go_chat_by_chat_at_most_the_batch_size(home_store, monkeypatch)
     assert Scratchpad.fresh() == []
 
 
+def prompt_room(home_store, room, system=Prompts.DREAM_CONSOLIDATE_SYSTEM):
+    home_store.put("config", "model", "m")
+    home_store.put("models", "m", {"max_prompt_tokens": len(system) + room, "chars_per_token": 1})
+
+
+def consolidate_episodes(asked):
+    return [
+        json.loads(messages[1]["content"])["episodes"]
+        for messages in asked
+        if messages[0]["content"] == Prompts.DREAM_CONSOLIDATE_SYSTEM
+    ]
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_batch_closes_before_the_episode_that_would_pass_the_prompt_budget(home_store, monkeypatch):
+    size = episode_chars(episode())
+    episode()
+    episode()
+    prompt_room(home_store, 2 * size + size // 2)
+    asked = replying(monkeypatch, {}, {})
+    dream().consolidate(NOW)
+    assert [len(episodes) for episodes in consolidate_episodes(asked)] == [2, 1]
+    assert Scratchpad.fresh() == []
+
+
+@pytest.mark.spec("DRM-3")
+def test_an_episode_over_the_budget_goes_alone_cut_when_its_digest_fails(home_store, monkeypatch):
+    before = episode()
+    oversize = episode(message="x" * 2000)
+    episode()
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, "not an object", {})
+    dream().consolidate(NOW)
+    sent = consolidate_episodes(asked)
+    assert [len(episodes) for episodes in sent] == [1, 1, 1]
+    cut = sent[1][0]
+    assert cut["id"] == oversize["id"] and cut["person"]["message"].startswith("x")
+    assert len(json.dumps(cut, ensure_ascii=False)) <= room
+    assert [kept["message"] for kept in Scratchpad.fresh()] == ["x" * 2000]
+
+
+@pytest.mark.spec("DRM-3")
+def test_lasts_calls_split_where_the_questions_would_pass_the_prompt_budget(home_store, monkeypatch):
+    questions = [question(f"what is {number} squared?", f"{number * number}.") for number in (2, 3, 4)]
+    size = episode_chars(questions[0])
+    prompt_room(home_store, 2 * size + size // 2, Prompts.DREAM_LASTS_SYSTEM)
+    ids = [asked["id"] for asked in questions]
+    asked_model = replying(monkeypatch, lasts=dict.fromkeys(ids, "month"))
+    dream().answers(questions, NOW)
+    calls = [
+        ([shown["id"] for shown in call["episodes"]], call["questions"]) for call in lasts_calls(asked_model)
+    ]
+    assert calls == [(ids[:2], ids[:2]), (ids[2:], ids[2:])]
+    assert sorted(source for memory in memories().living() for source in memory["sources"]) == sorted(ids)
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_question_over_the_lasts_budget_is_sent_cut_when_its_digest_fails(home_store, monkeypatch):
+    before = question()
+    oversize = question(reply="x" * 2000)
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room, Prompts.DREAM_LASTS_SYSTEM)
+    asked_model = replying(monkeypatch, {}, {}, lasts={oversize["id"]: "month"})
+    dream().consolidate(NOW)
+    sent = [shown for call in lasts_calls(asked_model) for shown in call["episodes"]]
+    cut = next(shown for shown in sent if shown["id"] == oversize["id"])
+    assert cut["tinker"]["reply"].startswith("x") and len(json.dumps(cut, ensure_ascii=False)) <= room
+    assert [memory["text"] for memory in memories().living()] == ["x" * 2000]
+
+
+@pytest.mark.spec("DRM-3")
+def test_the_digest_prompt_keeps_numbers_names_and_the_conclusion_and_answers_json():
+    assert "numbers, names" in Prompts.DREAM_DIGEST_SYSTEM
+    assert "conclusion" in Prompts.DREAM_DIGEST_SYSTEM
+    assert Prompts.DREAM_DIGEST_SYSTEM.endswith('{"summary":"..."}')
+
+
+@pytest.mark.spec("DRM-3")
+def test_an_episode_over_the_budget_goes_alone_with_its_message_digested(home_store, monkeypatch):
+    before = episode()
+    oversize = episode(message="x" * 2000)
+    episode()
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, "not an object", {}, digest=lambda text: "a short summary")
+    dream().consolidate(NOW)
+    sent = consolidate_episodes(asked)
+    assert [len(episodes) for episodes in sent] == [1, 1, 1]
+    digested = sent[1][0]
+    assert digested["id"] == oversize["id"] and set(digested["person"]["message"].split("\n")) == {
+        "a short summary"
+    }
+    assert len(json.dumps(digested, ensure_ascii=False)) <= room
+    assert [kept["message"] for kept in Scratchpad.fresh()] == ["x" * 2000]
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_long_text_is_digested_in_segments_and_the_joined_summaries_again(home_store, monkeypatch):
+    room = 2 * episode_chars(episode())
+    total = len(Prompts.DREAM_CONSOLIDATE_SYSTEM) + room
+    oversize = episode(message="x" * (3 * total))
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {}, digest=lambda text: "s" * (len(text) // 3))
+    dream().consolidate(NOW)
+    texts = digest_texts(asked)
+    assert len([text for text in texts if text.startswith("x")]) >= 3
+    assert any(text.startswith("s") for text in texts)
+    digested = next(shown for shown in consolidate_episodes(asked)[1] if shown["id"] == oversize["id"])
+    assert set(digested["person"]["message"]) <= {"s", "\n"}
+    assert len(json.dumps(digested, ensure_ascii=False)) <= room
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_digest_that_does_not_shrink_leaves_the_text_cut(home_store, monkeypatch):
+    before = episode()
+    episode(message="x" * 2000)
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {}, digest=lambda text: text)
+    dream().consolidate(NOW)
+    cut = consolidate_episodes(asked)[1][0]
+    assert cut["person"]["message"].startswith("x") and len(json.dumps(cut, ensure_ascii=False)) <= room
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_question_over_the_lasts_budget_is_sent_digested(home_store, monkeypatch):
+    before = question()
+    oversize = question(reply="x" * 2000)
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room, Prompts.DREAM_LASTS_SYSTEM)
+    asked_model = replying(
+        monkeypatch, {}, {}, lasts={oversize["id"]: "month"}, digest=lambda text: "a short summary"
+    )
+    dream().consolidate(NOW)
+    sent = [shown for call in lasts_calls(asked_model) for shown in call["episodes"]]
+    digested = next(shown for shown in sent if shown["id"] == oversize["id"])
+    assert set(digested["tinker"]["reply"].split("\n")) == {"a short summary"}
+    assert len(json.dumps(digested, ensure_ascii=False)) <= room
+    assert [memory["text"] for memory in memories().living()] == ["x" * 2000]
+
+
 @pytest.mark.spec("DRM-3")
 def test_a_reply_that_cannot_be_read_leaves_its_batch_fresh(home_store, monkeypatch):
     first = episode("telegram:1")
@@ -651,6 +819,51 @@ def test_the_batch_is_shown_the_memories_it_recalls(home_store, monkeypatch):
     shown = json.loads(asked[0][1]["content"])["memories"]
     assert [memory["gist"] for memory in shown] == ["files are listed with ls"]
     assert all(memory["recalled"] == 0 for memory in memories().living())
+
+
+def batch_chars(written, shown_memories):
+    return len(batch_json([by_speaker(written)], shown_memories))
+
+
+def living_shown(memory_id):
+    return next(shown_memory(memory) for memory in memories().living() if memory["id"] == memory_id)
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_recalled_memory_whose_text_does_not_fit_is_shown_by_its_gist_alone(home_store, monkeypatch):
+    written = episode(message="list the files")
+    added = memories().add("fact", "files are listed with ls", "y" * 500, ["e0"], EARLIER)
+    whole = living_shown(added["id"])
+    prompt_room(home_store, batch_chars(written, [gist_alone(whole)]))
+    asked = replying(monkeypatch, {})
+    dream().consolidate(NOW)
+    sent = json.loads(asked[0][1]["content"])
+    assert sent["memories"] == [gist_alone(whole)]
+    assert len(asked[0][1]["content"]) <= batch_chars(written, [gist_alone(whole)])
+
+
+@pytest.mark.spec("DRM-3")
+def test_recalled_memories_fill_what_the_episodes_leave_best_ranked_first(home_store, monkeypatch):
+    written = episode(message="list the files")
+    first = memories().add("fact", "files are listed with ls", "y" * 500, ["e0"], EARLIER)
+    second = memories().add("fact", "files are listed with ls -la", "z" * 500, ["e0"], EARLIER)
+    ranked = json.loads(dream().batch_text([written]))["memories"]
+    assert {memory["id"] for memory in ranked} == {first["id"], second["id"]}
+    best = living_shown(ranked[0]["id"])
+    prompt_room(home_store, batch_chars(written, [best]) + 10)
+    asked = replying(monkeypatch, {})
+    dream().consolidate(NOW)
+    assert json.loads(asked[0][1]["content"])["memories"] == [best]
+
+
+@pytest.mark.spec("DRM-3")
+def test_no_memory_is_shown_when_the_episodes_fill_the_budget(home_store, monkeypatch):
+    written = episode(message="list the files")
+    memories().add("fact", "files are listed with ls", "x", ["e0"], EARLIER)
+    prompt_room(home_store, batch_chars(written, []))
+    asked = replying(monkeypatch, {})
+    dream().consolidate(NOW)
+    assert json.loads(asked[0][1]["content"])["memories"] == []
 
 
 @pytest.mark.spec("DRM-7")
@@ -1458,6 +1671,18 @@ def test_run_without_a_quick_model_ends_saying_no_model_is_in_use(home_store, mo
     monkeypatch.setattr(Models, "quick", staticmethod(lambda: None))
     headline = dream().run(NOW)["headline"]
     assert "No model is in use yet" in headline and "`tinker model NAME` picks one" in headline
+
+
+@pytest.mark.spec("DRM-2")
+def test_run_with_ollama_out_of_reach_ends_blocked_naming_its_url(home_store, monkeypatch):
+    walks = []
+    monkeypatch.setattr(Models, "quick", staticmethod(lambda: "quick"))
+    monkeypatch.setattr(Ollama, "installed_models", staticmethod(lambda: None))
+    monkeypatch.setattr(Dream, "walked", lambda self, now: walks.append(now))
+    ended = dream().run(NOW)
+    assert ended["status"] == "blocked"
+    assert ended["headline"] == f"Ollama is out of reach at {Config.ollama_url()}"
+    assert walks == []
 
 
 LONG_AGO = datetime.datetime(2026, 8, 1, 9, 0, 0)

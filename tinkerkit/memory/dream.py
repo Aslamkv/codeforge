@@ -13,7 +13,7 @@ from ..jobs import Jobs
 from ..knowledge.graph import Graph, GraphPage
 from ..knowledge.principles import Principles
 from ..messages import say
-from ..model.models import Models
+from ..model.models import Models, Ollama
 from ..prompts import Prompts
 from ..settings import (
     ANSWER_LASTS_DAYS,
@@ -25,6 +25,7 @@ from ..settings import (
     SELF_FAILED_SHOWN,
     SIMILAR_LESSON_MEANING,
     SIMILAR_LESSON_WORDS,
+    Config,
     Home,
 )
 from ..store import Log
@@ -65,6 +66,8 @@ lazy from ..ranking import Embeddings, Retriever
 TRAIT_KEYS = ("id", "about", "when", "do", "status")
 EPISODE_PLACE_KEYS = ("id", "chat", "time", "dreamt")
 PERSON_SAID_KEYS = ("message", "request", "task")
+EPISODE_CUT_KEYS = ("message", "reply")
+DIGEST_WRAPPER_CHARS = len(json.dumps({"text": ""}))
 
 
 def by_speaker(episode):
@@ -73,6 +76,116 @@ def by_speaker(episode):
         "person": {key: value for key, value in told.items() if key in PERSON_SAID_KEYS},
         "tinker": {key: value for key, value in told.items() if key not in PERSON_SAID_KEYS},
     }
+
+
+def consolidate_room():
+    return Models.quick_prompt_chars(Prompts.DREAM_CONSOLIDATE_SYSTEM)
+
+
+def lasts_room():
+    return Models.quick_prompt_chars(Prompts.DREAM_LASTS_SYSTEM)
+
+
+def lasts_asked(questions, room):
+    reply = asked(
+        Prompts.DREAM_LASTS_SYSTEM,
+        json.dumps(
+            {
+                "episodes": [by_speaker(digested(episode, room)) for episode in questions],
+                "questions": [episode["id"] for episode in questions],
+            },
+            ensure_ascii=False,
+        ),
+    )
+    return mapped(reply.get("lasts")) if isinstance(reply, dict) else {}
+
+
+def episode_chars(episode):
+    return len(json.dumps(by_speaker(episode), ensure_ascii=False))
+
+
+def over(chars, room):
+    return room is not None and chars > room
+
+
+def fitting_batches(episodes, room):
+    batches, used = [], 0
+    for episode in episodes:
+        size = episode_chars(episode)
+        if not batches or len(batches[-1]) == DREAM_BATCH_EPISODES or over(used + size, room):
+            batches.append([])
+            used = 0
+        batches[-1].append(episode)
+        used += size
+    return batches
+
+
+def fitting_memories(episodes, memories, room):
+    chosen = []
+    for memory in memories:
+        whole = shown_memory(memory)
+        for candidate in (whole, gist_alone(whole)):
+            if not over(len(batch_json(episodes, [*chosen, candidate])), room):
+                chosen.append(candidate)
+                break
+    return chosen
+
+
+def gist_alone(shown_whole):
+    return {key: value for key, value in shown_whole.items() if key != "text"}
+
+
+def batch_json(episodes, shown_memories):
+    return json.dumps({"episodes": episodes, "memories": shown_memories}, ensure_ascii=False)
+
+
+def digested(episode, room):
+    if not over(episode_chars(episode), room):
+        return episode
+    each = cut_share(episode, room)
+    return fitted(episode | {key: digest(episode[key], each) for key in cut_keys(episode)}, room)
+
+
+def fitted(episode, room):
+    if not over(episode_chars(episode), room):
+        return episode
+    each = cut_share(episode, room)
+    return episode | {key: episode[key][:each] for key in cut_keys(episode)}
+
+
+def cut_keys(episode):
+    return [key for key in EPISODE_CUT_KEYS if isinstance(episode.get(key), str)]
+
+
+def cut_share(episode, room):
+    rest = episode_chars(episode | dict.fromkeys(cut_keys(episode), ""))
+    return max(0, (room - rest) // 2)
+
+
+def digest(text, share):
+    segment = Models.quick_prompt_chars(Prompts.DREAM_DIGEST_SYSTEM) - DIGEST_WRAPPER_CHARS
+    while 0 < share < len(text) and segment > 0:
+        shorter = summaries_joined(text, segment)
+        if shorter is None or len(shorter) >= len(text):
+            return text
+        text = shorter
+    return text
+
+
+def summaries_joined(text, segment):
+    summaries = []
+    for start in range(0, len(text), segment):
+        said = summary(text[start : start + segment])
+        if said is None:
+            return None
+        summaries.append(said)
+    return "\n".join(summaries)
+
+
+def summary(segment):
+    reply = asked(Prompts.DREAM_DIGEST_SYSTEM, json.dumps({"text": segment}, ensure_ascii=False))
+    said = reply.get("summary") if isinstance(reply, dict) else None
+    return said if isinstance(said, str) else None
 
 
 class Dream:
@@ -102,6 +215,8 @@ class Dream:
     def run(self, now=None):
         if not Models.quick():
             return ending("blocked", "No model is in use yet: `tinker model NAME` picks one")
+        if Ollama.installed_models() is None:
+            return ending("blocked", f"Ollama is out of reach at {Config.ollama_url()}")
         self.walked(now)
         return ending("done", f"Dreamt: {step_counts(self.state)}")
 
@@ -126,14 +241,11 @@ class Dream:
             self.consolidated(batch, now)
 
     def batches(self):
+        room = consolidate_room()
         by_chat = {}
         for episode in sorted(Scratchpad.fresh(), key=lambda episode: int(episode["id"][1:])):
             by_chat.setdefault(episode.get("chat", ""), []).append(episode)
-        return [
-            episodes[start : start + DREAM_BATCH_EPISODES]
-            for episodes in by_chat.values()
-            for start in range(0, len(episodes), DREAM_BATCH_EPISODES)
-        ]
+        return [batch for episodes in by_chat.values() for batch in fitting_batches(episodes, room)]
 
     def consolidated(self, batch, now):
         reply = asked(Prompts.DREAM_CONSOLIDATE_SYSTEM, self.batch_text(batch))
@@ -153,24 +265,12 @@ class Dream:
 
     def answers(self, batch, now):
         questions = {episode["id"]: episode for episode in answered_in_words(batch)}
-        if not questions:
-            return
-        reply = asked(
-            Prompts.DREAM_LASTS_SYSTEM,
-            json.dumps(
-                {
-                    "episodes": [by_speaker(episode) for episode in questions.values()],
-                    "questions": list(questions),
-                },
-                ensure_ascii=False,
-            ),
-        )
-        if not isinstance(reply, dict):
-            return
-        for episode_id, lasts in mapped(reply.get("lasts")).items():
-            episode = questions.get(episode_id)
-            if episode and lasts_found("answer", lasts):
-                self.logged("consolidate", *self.answered(episode, lasts, now))
+        room = lasts_room()
+        for group in fitting_batches(list(questions.values()), room):
+            for episode_id, lasts in lasts_asked(group, room).items():
+                episode = questions.get(episode_id)
+                if episode and lasts_found("answer", lasts):
+                    self.logged("consolidate", *self.answered(episode, lasts, now))
 
     def answered(self, episode, lasts, now):
         asked = episode.get("corrects") or episode["message"]
@@ -199,13 +299,9 @@ class Dream:
         related = self.memories.hits(
             " ".join(recall_text(episode) for episode in batch), [recall_text(memory) for memory in living]
         )
-        return json.dumps(
-            {
-                "episodes": [by_speaker(episode) for episode in batch],
-                "memories": shown([living[index] for index in related]),
-            },
-            ensure_ascii=False,
-        )
+        room = consolidate_room()
+        episodes = [by_speaker(digested(episode, room)) for episode in batch]
+        return batch_json(episodes, fitting_memories(episodes, [living[index] for index in related], room))
 
     def revise(self, now=None):
         changed = self.changed_in_dream()

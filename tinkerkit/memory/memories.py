@@ -211,7 +211,9 @@ class Memories:
 
     def candidates(self, kinds):
         if kinds is None:
-            return self.living() + Scratchpad.fresh()
+            return self.living() + [
+                episode for episode in Scratchpad.fresh() if episode.get("status") != "failed"
+            ]
         return [memory for memory in self.living() if memory["kind"] in kinds]
 
     def recall(self, request, now=None, kinds=None):
