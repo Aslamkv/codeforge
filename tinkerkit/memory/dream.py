@@ -13,7 +13,7 @@ from ..jobs import Jobs
 from ..knowledge.graph import Graph, GraphPage
 from ..knowledge.principles import Principles
 from ..messages import say
-from ..model.models import Models, Ollama
+from ..model.models import Models, Ollama, OllamaError
 from ..prompts import Prompts
 from ..settings import (
     ANSWER_LASTS_DAYS,
@@ -48,12 +48,12 @@ from .memories import (
 )
 from .reflection import (
     Reflection,
-    asked,
     cited_only,
     gaps,
     listed,
     own_traits,
     own_words,
+    replied,
     said,
     self_facts,
     shown,
@@ -92,7 +92,7 @@ def digest_room():
 
 
 def lasts_asked(questions):
-    reply = asked(
+    reply = replied(
         Prompts.DREAM_LASTS_SYSTEM,
         json.dumps(
             {
@@ -201,7 +201,7 @@ def segments(text, room):
 
 
 def summary(segment):
-    reply = asked(Prompts.DREAM_DIGEST_SYSTEM, json.dumps({"text": segment}, ensure_ascii=False))
+    reply = replied(Prompts.DREAM_DIGEST_SYSTEM, json.dumps({"text": segment}, ensure_ascii=False))
     said = reply.get("summary") if isinstance(reply, dict) else None
     return said if isinstance(said, str) else None
 
@@ -249,7 +249,10 @@ class Dream:
             return ending("blocked", "No model is in use yet: `tinker model NAME` picks one")
         if Ollama.installed_models() is None:
             return ending("blocked", f"Ollama is out of reach at {Config.ollama_url()}")
-        self.walked(now)
+        try:
+            self.walked(now)
+        except OllamaError as problem:
+            return ending("blocked", f"Ollama failed mid-dream: {problem}")
         return ending("done", f"Dreamt: {step_counts(self.state)}")
 
     def walked(self, now):
@@ -261,11 +264,15 @@ class Dream:
             self.phase(step)
             self.changed = []
             self.count = 0
-            getattr(self, step)(now)
-            state["done"].append(step)
-            state["changed"] += [memory_id for memory_id in self.changed if memory_id not in state["changed"]]
-            state["counts"][step] = self.count
-            Home.store().put(DREAM, self.STATE, state)
+            try:
+                getattr(self, step)(now)
+                state["done"].append(step)
+                state["counts"][step] = self.count
+            finally:
+                state["changed"] += [
+                    memory_id for memory_id in self.changed if memory_id not in state["changed"]
+                ]
+                Home.store().put(DREAM, self.STATE, state)
         Home.store().put(DREAM, self.STATE, dict(state, done=[], changed=[], dreamt=[], last=began))
 
     def consolidate(self, now=None):
@@ -280,7 +287,7 @@ class Dream:
         return [batch for episodes in by_chat.values() for batch in fitting_batches(episodes, room)]
 
     def consolidated(self, batch, now):
-        reply = asked(Prompts.DREAM_CONSOLIDATE_SYSTEM, self.batch_text(batch))
+        reply = replied(Prompts.DREAM_CONSOLIDATE_SYSTEM, self.batch_text(batch))
         if not isinstance(reply, dict):
             return
         ids = {episode["id"] for episode in batch}
@@ -366,7 +373,7 @@ class Dream:
         return self.memories.retriever.likeness().among(texts, SIMILAR_LESSON_WORDS, SIMILAR_LESSON_MEANING)
 
     def revised(self, group, now):
-        reply = asked(Prompts.DREAM_REVISE_SYSTEM, revise_text(group))
+        reply = replied(Prompts.DREAM_REVISE_SYSTEM, revise_text(group))
         if not isinstance(reply, dict):
             return
         by_id = {memory["id"]: memory for memory in group}
@@ -419,7 +426,7 @@ class Dream:
         if not words and not people:
             return
         living = Traits().living()
-        reply = asked(Prompts.DREAM_TRAITS_SYSTEM, traits_text(words, people, living))
+        reply = replied(Prompts.DREAM_TRAITS_SYSTEM, traits_text(words, people, living))
         if not isinstance(reply, dict):
             return
         given = {item["id"] for item in words + people + living}
@@ -472,7 +479,7 @@ class Dream:
                 self.traits_merged(group, now)
 
     def traits_merged(self, group, now):
-        reply = asked(Prompts.DREAM_MERGE_TRAITS_SYSTEM, merge_traits_text(group))
+        reply = replied(Prompts.DREAM_MERGE_TRAITS_SYSTEM, merge_traits_text(group))
         if not isinstance(reply, dict):
             return
         by_id = {trait["id"]: trait for trait in group}
@@ -494,7 +501,7 @@ class Dream:
                     self.principles_merged(principles, group)
 
     def principles_merged(self, principles, group):
-        reply = asked(Prompts.DREAM_MERGE_PRINCIPLES_SYSTEM, merge_principles_text(group))
+        reply = replied(Prompts.DREAM_MERGE_PRINCIPLES_SYSTEM, merge_principles_text(group))
         if not isinstance(reply, dict):
             return
         by_id = {principle.id: principle for principle in group}
@@ -519,7 +526,7 @@ class Dream:
         ungisted = {trait["id"]: trait for trait in Traits().confirmed() if not trait["gist"]}
         if not ungisted:
             return
-        reply = asked(Prompts.DREAM_GISTS_SYSTEM, gists_text(ungisted.values()))
+        reply = replied(Prompts.DREAM_GISTS_SYSTEM, gists_text(ungisted.values()))
         if not isinstance(reply, dict):
             return
         for trait_id, gist in mapped(reply.get("gists")).items():
@@ -528,7 +535,7 @@ class Dream:
                 self.logged("gists", "gist", Traits().gisted(trait_id, gist))
 
     def reflect(self, now=None):
-        reflection = Reflection(self.state["thoughts"], self.noting("reflect"))
+        reflection = Reflection(self.state["thoughts"], self.noting("reflect"), ask=replied)
         for done in reflection.run(now):
             if done["thought"]:
                 self.recorded("reflect", "thought", {"id": "", "gist": done["thought"]})

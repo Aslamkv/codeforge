@@ -459,7 +459,7 @@ def test_connecting_tells_the_host_and_the_address_reached_by_ip_version(monkeyp
 def test_a_quick_reply_read_is_a_fact_with_the_object_read(monkeypatch):
     quick_model_replying(monkeypatch, lambda messages: 'Here: {"done": true}')
     logger.install()
-    assert dream.asked("system", "content") == {"done": True}
+    assert dream.replied("system", "content") == {"done": True}
     [read] = [line for line in sentences() if line.startswith("Quick reply read")]
     assert re.fullmatch(r"Quick reply read: \{'done': True\} \(\d+\.\d{3}s\)", read)
 
@@ -468,7 +468,7 @@ def test_a_quick_reply_read_is_a_fact_with_the_object_read(monkeypatch):
 def test_a_quick_reply_that_cannot_be_read_ends_with_why(monkeypatch):
     quick_model_replying(monkeypatch, lambda messages: "not a reply")
     logger.install()
-    assert dream.asked("system", "content") is None
+    assert dream.replied("system", "content") is None
     [read] = [line for line in sentences() if line.startswith("Quick reply read")]
     assert re.fullmatch(r"Quick reply read failed: ValueError: no JSON object in reply \(\d+\.\d{3}s\)", read)
 
@@ -477,7 +477,7 @@ def test_a_quick_reply_that_cannot_be_read_ends_with_why(monkeypatch):
 def test_a_quick_reply_that_cannot_be_read_keeps_its_raw_text(monkeypatch):
     quick_model_replying(monkeypatch, lambda messages: '{"a": tru}')
     logger.install()
-    assert dream.asked("system", "content") is None
+    assert dream.replied("system", "content") is None
     [unread] = [line for line in sentences() if line.startswith("Quick reply unread")]
     assert unread.startswith("Quick reply unread: JSONDecodeError: Expecting value")
     assert unread.endswith(": '{\"a\": tru}'")

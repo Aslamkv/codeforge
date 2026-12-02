@@ -25,10 +25,11 @@ PENDING_KEYS = ("id", "text", "thought", "expected")
 
 
 class Reflection:
-    def __init__(self, thoughts=(), logged=lambda name, record: None):
+    def __init__(self, thoughts=(), logged=lambda name, record: None, ask=None):
         self.earlier = list(thoughts)[-REFLECT_THOUGHTS:]
         self.thoughts = []
         self.logged = logged
+        self.ask = ask or asked
         self.learned = False
 
     def run(self, now=None):
@@ -43,7 +44,7 @@ class Reflection:
     def round(self, now=None):
         seen, shown_gaps = evidence(), holding({"gaps": gaps()}).get("gaps", {})
         system = Prompts.REFLECT_SYSTEM + (Prompts.REFLECT_GAPS_GUIDE if shown_gaps else "")
-        reply = asked(system, reflection_text(seen, shown_gaps, self.earlier + self.thoughts))
+        reply = self.ask(system, reflection_text(seen, shown_gaps, self.earlier + self.thoughts))
         if not isinstance(reply, dict):
             return None
         thought = said(reply, "thought")
@@ -372,17 +373,21 @@ def shown_memory(memory):
 
 
 def asked(system, content):
-    if Models.quick() is None:
-        return None
     try:
-        text = Models.quick_reply(
-            [{"role": "system", "content": system}, {"role": "user", "content": content}],
-            DREAM_REPLY_TOKENS,
-            "off",
-            temperature=0,
-        )
+        return replied(system, content)
     except OllamaError:
         return None
+
+
+def replied(system, content):
+    if Models.quick() is None:
+        return None
+    text = Models.quick_reply(
+        [{"role": "system", "content": system}, {"role": "user", "content": content}],
+        DREAM_REPLY_TOKENS,
+        "off",
+        temperature=0,
+    )
     try:
         return reply_read(text, system)
     except ValueError as problem:

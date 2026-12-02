@@ -597,7 +597,8 @@ you turned down or that keep missing, failed chats, instructions and builds. It 
 (a note like one it has replaces it), retires a reading that keeps failing, and may queue one `learn` for a
 topic it found it lacks. A dream sends the quick model only what fits its prompt: a long episode is summarized
 first, keeping its numbers, names and conclusion. With Ollama out of reach, a dream changes nothing and ends
-blocked, naming Ollama's URL. A dream is a job, so it never runs over a chat or a build:
+blocked, naming Ollama's URL; if Ollama fails partway, the dream ends blocked and the next one picks up from
+the step that failed. A dream is a job, so it never runs over a chat or a build:
 
 ```sh
 tinker memory                # the memories, newest first, and when the last dream was

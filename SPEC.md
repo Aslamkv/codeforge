@@ -2026,14 +2026,16 @@ the person (**INT**).
   merge principles (**DRM-13**), gists, reflect (**DRM-11**) and compact (**DRM-14**), each saved
   when done in `dream`/`state`, so a dream that goes on skips the steps done; its tracker's `doing` names the
   step. With no model in use, or Ollama out of reach when it starts, it changes nothing and ends blocked saying
-  so: no model in use names `tinker model NAME` to pick one, out of reach names Ollama's URL.
+  so: no model in use names `tinker model NAME` to pick one, out of reach names Ollama's URL. A model call that
+  fails mid-dream ends it blocked, saying so: the steps done stay done, and the failed step and the dream's
+  `last` wait for the next dream.
 - **DRM-3** Consolidate takes the fresh episodes chat by chat, at most `DREAM_BATCH_EPISODES` (12) to a call,
   and fewer when more would not fit the quick model's prompt: a batch closes before the episode whose JSON would
   take it past the budget (the model's `max_prompt_tokens` × `chars_per_token`, less the system prompt), and an
   episode over the budget alone goes in a batch of its own with its texts (message, reply, task or any other)
   digested to fit, the room shared so the shorter texts stay whole and the longer split what is left, each text
   measured as sent (escapes included): each is split into segments that fit, `DREAM_DIGEST_SYSTEM` summarizes each segment keeping its numbers, names and
-  conclusion, and the joined summaries are summarized again until they fit; a digest call that fails leaves the
+  conclusion, and the joined summaries are summarized again until they fit; a digest whose reply cannot be read leaves the
   text cut to fit instead. The recalled memories the batch shows count in its budget: they fill what its
   episodes leave, best ranked first; a memory whose text does not fit is shown by its gist alone, and the lowest
   ranked that still do not fit are left out. The lasts call is split the same way, its budget less

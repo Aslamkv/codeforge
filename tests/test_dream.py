@@ -20,7 +20,6 @@ from tinkerkit.memory.dream import (
     LiveGraph,
     MemoryGraph,
     Mind,
-    asked,
     batch_json,
     by_speaker,
     episode_chars,
@@ -30,7 +29,7 @@ from tinkerkit.memory.dream import (
     show_self,
 )
 from tinkerkit.memory.memories import Memories, Notes, Questions, Scratchpad, Traits
-from tinkerkit.memory.reflection import shown_memory
+from tinkerkit.memory.reflection import asked, shown_memory
 from tinkerkit.model.models import Models, Ollama, OllamaError
 from tinkerkit.prompts import Prompts
 from tinkerkit.ranking import Retriever
@@ -258,12 +257,12 @@ def test_lasts_in_the_consolidate_reply_makes_no_answer(home_store, monkeypatch)
 
 
 @pytest.mark.spec("DRM-3")
-def test_a_failed_lasts_call_makes_no_answers_but_the_batch_is_dreamt(home_store, monkeypatch):
+def test_an_unreadable_lasts_reply_makes_no_answers_but_the_batch_is_dreamt(home_store, monkeypatch):
     asked = question()
 
     def reply(messages):
         if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM:
-            raise OllamaError("down")
+            return "no lasts"
         return json.dumps({"gists": {asked["id"]: "asked the capital of France"}})
 
     quick_model_replying(monkeypatch, reply)
@@ -860,16 +859,19 @@ def test_a_reply_that_cannot_be_read_leaves_its_batch_fresh(home_store, monkeypa
     assert [item["id"] for item in Scratchpad.fresh()] == [first["id"]]
 
 
-@pytest.mark.spec("DRM-3")
-def test_a_failed_call_leaves_its_batch_fresh(home_store, monkeypatch):
+@pytest.mark.spec("DRM-2", "DRM-3")
+def test_a_failed_call_ends_the_dream_blocked_and_leaves_its_batch_fresh(home_store, monkeypatch):
     episode()
+    Home.store().put("dream", "state", {"done": [], "changed": [], "counts": {}, "last": "earlier"})
 
     def failed(messages):
         raise OllamaError("down")
 
     quick_model_replying(monkeypatch, failed)
-    dream().consolidate(NOW)
+    ended = dream().run(NOW)
+    assert (ended["status"], ended["headline"]) == ("blocked", "Ollama failed mid-dream: down")
     assert len(Scratchpad.fresh()) == 1
+    assert Home.store().get("dream", "state")["last"] == "earlier"
 
 
 @pytest.mark.spec("DRM-3")
@@ -1668,6 +1670,35 @@ def test_run_skips_the_steps_already_done(home_store, monkeypatch):
     doing = []
     dream(doing.append).run(NOW)
     assert (doing, asked) == ([], [])
+    assert Home.store().get("dream", "state")["last"] == NOW.isoformat()
+
+
+@pytest.mark.spec("DRM-2")
+def test_a_model_call_failing_mid_dream_keeps_the_steps_done_for_the_next_dream(home_store, monkeypatch):
+    first = episode()
+    Home.store().put("dream", "state", {"done": [], "changed": [], "counts": {}, "last": "earlier"})
+    queue = [
+        {"add": [{"kind": "fact", "gist": "uses zsh", "text": "x", "sources": [first["id"]]}]},
+        {"add": [], "support": []},
+    ]
+
+    def reply(messages):
+        if messages[0]["content"] == Prompts.DREAM_LASTS_SYSTEM:
+            return json.dumps({"lasts": {}})
+        if messages[0]["content"].startswith(Prompts.REFLECT_SYSTEM):
+            raise OllamaError("down")
+        return json.dumps(queue.pop(0))
+
+    quick_model_replying(monkeypatch, reply)
+    ended = dream().run(NOW)
+    state = Home.store().get("dream", "state")
+    assert ended["status"] == "blocked"
+    assert state["done"] == list(Dream.STEPS[: Dream.STEPS.index("reflect")])
+    assert (state["counts"]["consolidate"], state["last"], Scratchpad.fresh()) == (1, "earlier", [])
+    replying(monkeypatch, {"thought": "", "add": [], "questions": [], "done": True})
+    doing = []
+    assert dream(doing.append).run(NOW)["status"] == "done"
+    assert doing == ["reflect", "compact"]
     assert Home.store().get("dream", "state")["last"] == NOW.isoformat()
 
 
