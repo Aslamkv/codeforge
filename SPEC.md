@@ -2030,7 +2030,8 @@ the person (**INT**).
 - **DRM-3** Consolidate takes the fresh episodes chat by chat, at most `DREAM_BATCH_EPISODES` (12) to a call,
   and fewer when more would not fit the quick model's prompt: a batch closes before the episode whose JSON would
   take it past the budget (the model's `max_prompt_tokens` × `chars_per_token`, less the system prompt), and an
-  episode over the budget alone goes in a batch of its own with its message and reply digested to fit: each is
+  episode over the budget alone goes in a batch of its own with its texts (message, reply, task or any other)
+  digested to fit, the room shared so the shorter texts stay whole and the longer split what is left: each is
   split into segments that fit, `DREAM_DIGEST_SYSTEM` summarizes each segment keeping its numbers, names and
   conclusion, and the joined summaries are summarized again until they fit; a digest call that fails leaves the
   text cut to fit instead. The recalled memories the batch shows count in its budget: they fill what its

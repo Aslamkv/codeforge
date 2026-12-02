@@ -743,6 +743,21 @@ def test_an_episode_over_the_budget_goes_alone_with_its_message_digested(home_st
 
 
 @pytest.mark.spec("DRM-3")
+def test_an_episode_with_any_long_text_is_cut_to_fit_and_dreamt(home_store, monkeypatch):
+    room = 2 * episode_chars(episode())
+    oversize = Scratchpad.write(
+        {"chat": "telegram:1", "message": "build it", "task": "t" * 8000, "reply": "Done."}, EARLIER
+    )
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {}, digest=lambda text: text)
+    dream().consolidate(NOW)
+    cut = next(shown for shown in consolidate_episodes(asked)[1] if shown["id"] == oversize["id"])
+    assert cut["person"]["message"] == "build it" and cut["tinker"]["reply"] == "Done."
+    assert cut["person"]["task"].startswith("t") and len(json.dumps(cut, ensure_ascii=False)) == room
+    assert Scratchpad.fresh() == []
+
+
+@pytest.mark.spec("DRM-3")
 def test_a_long_text_is_digested_in_segments_and_the_joined_summaries_again(home_store, monkeypatch):
     room = 2 * episode_chars(episode())
     total = len(Prompts.DREAM_CONSOLIDATE_SYSTEM) + room

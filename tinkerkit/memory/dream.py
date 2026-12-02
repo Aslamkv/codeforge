@@ -66,7 +66,6 @@ lazy from ..ranking import Embeddings, Retriever
 TRAIT_KEYS = ("id", "about", "when", "do", "status")
 EPISODE_PLACE_KEYS = ("id", "chat", "time", "dreamt")
 PERSON_SAID_KEYS = ("message", "request", "task")
-EPISODE_CUT_KEYS = ("message", "reply")
 DIGEST_WRAPPER_CHARS = len(json.dumps({"text": ""}))
 
 
@@ -142,24 +141,28 @@ def batch_json(episodes, shown_memories):
 def digested(episode, room):
     if not over(episode_chars(episode), room):
         return episode
-    each = cut_share(episode, room)
-    return fitted(episode | {key: digest(episode[key], each) for key in cut_keys(episode)}, room)
+    shares = cut_shares(episode, room)
+    return fitted(episode | {key: digest(episode[key], share) for key, share in shares.items()}, room)
 
 
 def fitted(episode, room):
     if not over(episode_chars(episode), room):
         return episode
-    each = cut_share(episode, room)
-    return episode | {key: episode[key][:each] for key in cut_keys(episode)}
+    return episode | {key: episode[key][:share] for key, share in cut_shares(episode, room).items()}
 
 
 def cut_keys(episode):
-    return [key for key in EPISODE_CUT_KEYS if isinstance(episode.get(key), str)]
+    return [key for key, value in episode.items() if key not in EPISODE_PLACE_KEYS and isinstance(value, str)]
 
 
-def cut_share(episode, room):
-    rest = episode_chars(episode | dict.fromkeys(cut_keys(episode), ""))
-    return max(0, (room - rest) // 2)
+def cut_shares(episode, room):
+    keys = sorted(cut_keys(episode), key=lambda key: len(episode[key]))
+    left = max(0, room - episode_chars(episode | dict.fromkeys(keys, "")))
+    shares = {}
+    for place, key in enumerate(keys):
+        shares[key] = min(len(episode[key]), left // (len(keys) - place))
+        left -= shares[key]
+    return shares
 
 
 def digest(text, share):
