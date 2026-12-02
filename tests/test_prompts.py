@@ -395,7 +395,12 @@ def test_the_route_prompt_sends_doing_and_how_to_on_this_computer_to_instruct():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
     assert (
         "Asked to do something on this computer that no command does, or how to do it there (look at, "
-        "list, measure, change or run something in its files, folders or terminal), is `/instruct`" in route
+        "list, measure, change, delete or run something in its files, folders or terminal), is `/instruct`"
+        in route
+    )
+    assert (
+        "Tinker's commands that delete touch only Tinker's own records, never the person's files such as "
+        "logs, caches or downloads" in route
     )
     assert "a question about what is on this computer is `/instruct`" in route
     assert route.index("`/instruct`") < route.index("only the command names")

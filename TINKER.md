@@ -750,7 +750,8 @@ tinker config tool_docs_pages 2     # pages read about each of a language's tool
 tinker config web_timeout 60        # wait up to 60 seconds for each search engine
 ```
 
-Delete parts of what Tinker keeps, or all of it (your projects stay). Each shows what it deletes and asks first
+Delete parts of Tinker's own records, or all of them (your projects and files stay; to delete your own files,
+such as old logs, ask in a chat). Each shows what it deletes and asks first
 (`--yes` skips that); `tinker help clear` lists every part:
 
 ```sh

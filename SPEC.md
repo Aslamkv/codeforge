@@ -405,7 +405,7 @@ The home and its database, the settings, numbered lists, and the one way to dele
   `dream graph` are `glance`), `skill list` (`glance`), `skill forget` (`glance`, deletes),
   and `learn` of a command of
   the person's (**CLI-1**). `kind_of(argv)` gives the kind of what the words ask for, and `deletes(argv)`
-  whether it deletes. The command line builds its parser and its help from the
+  whether it deletes. What `clear` and `reset` do names what they delete as Tinker's own records. The command line builds its parser and its help from the
   table, and the conversation its commands. Nothing else lists commands by kind.
 - **CMD-2** The runs are `task`, `restart`, `confirm`, `amend`, `add`, `fix` and `resume`. Every run takes
   `--web`. The runs that start a cycle (`task`, `restart`, `add`, `fix`) take `--confirm`, and the others do
@@ -1335,8 +1335,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   each (`/skill NAME — purpose`, **SKL-1**), only when there are some. It replies with only the command names,
   one per line, where only RAM means `/system ram`, or `none`; asked how to use one of Tinker's commands is `/help`
   (`/help` for `how do I learn a skill?`), asked to do something on this computer that no command does, or how to
-  do it there (look at, list, measure, change or run something in its files, folders or terminal), is
-  `/instruct`, and so is a message unsure between running something and answering; only a wish for words alone
+  do it there (look at, list, measure, change, delete or run something in its files, folders or terminal), is
+  `/instruct`, since Tinker's commands that delete touch only its own records, never the person's files such as
+  logs, caches or downloads, and so is a message unsure between running something and answering; only a wish for words alone
   (knowledge, such as `what is a black hole?`, never `/knowledge`, which browses what Tinker learned; how to do
   something away from this computer) is `none`. A routed `/instruct MESSAGE` enters the
   instruction like a typed one, and its proposal is the guess (**INS-2**): a `/cancel` of that first proposal

@@ -33,6 +33,12 @@ def test_every_command_is_defined_once_with_all_it_needs():
 
 
 @pytest.mark.spec("CMD-1")
+def test_clear_and_reset_name_what_they_delete_as_tinkers_own_records():
+    whats = {command.name: command.what for command in COMMANDS if command.name in ("clear", "reset")}
+    assert all("Tinker's own records" in what for what in whats.values()) and len(whats) == 2
+
+
+@pytest.mark.spec("CMD-1")
 def test_the_kind_of_a_command_and_of_its_actions_comes_from_the_table():
     assert [command.name for command in COMMANDS if command.kind == "job"] == [
         "task",

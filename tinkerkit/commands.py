@@ -640,7 +640,7 @@ COMMANDS = [
         "clear",
         "Set up",
         "clear PART... [--yes]",
-        "delete parts of what Tinker keeps (the parts below)",
+        "delete parts of Tinker's own records: what it learned, fetched and measured, and its chat history",
         "Delete parts of what Tinker keeps, e.g. tinker clear languages memory: languages (toolchains, fixes, "
         "lessons per language), memory (lessons for any language), learned (what tinker learn learned), docs (the "
         "documentation it fetched, per version), models (measurements), runs (the list of projects), commands (your commands), "
@@ -679,7 +679,10 @@ COMMANDS = [
                 "clear jobs [#N...]",
                 "archive jobs: jobs archived lists them (stopped, finished: all, with no #N)",
             ),
-            ("clear history", "what the chats showed, and what you asked (the chat's messages go too)"),
+            (
+                "clear history",
+                "Tinker's chat history: what the chats showed and what you asked (the chat's messages go too)",
+            ),
             ("clear [chat]", "in a chat or the terminal: clear just that one now; history keeps it"),
         ],
     ),
@@ -687,7 +690,7 @@ COMMANDS = [
         "reset",
         "Set up",
         "reset [--yes]",
-        "delete everything Tinker keeps (projects stay)",
+        "delete all of Tinker's own records: settings, what it learned and measured (projects stay)",
         "Delete everything Tinker keeps (settings, measured models, what it learned, the list of projects); "
         "projects are not touched.",
         kind="glance",
