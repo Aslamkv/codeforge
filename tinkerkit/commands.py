@@ -642,8 +642,10 @@ COMMANDS = [
         "clear PART... [--yes]",
         "delete parts of Tinker's own records: what it learned, fetched and measured, and its chat history",
         "Delete parts of what Tinker keeps, e.g. tinker clear languages memory: languages (toolchains, fixes, "
-        "lessons per language), memory (lessons for any language), learned (what tinker learn learned), docs (the "
-        "documentation it fetched, per version), models (measurements), runs (the list of projects), commands (your commands), "
+        "lessons per language and for any), memory (what tinker memory shows: episodes, memories, traits, "
+        "questions, the dream), learned (what tinker learn learned), docs (the "
+        "documentation it fetched, per version), searches (the web searches the model planned for each need), "
+        "models (measurements), runs (the list of projects), commands (your commands), "
         "history (what the chats showed; in a chat its messages go too), exercise (the exercises), read [#N...] "
         "(readings: their text and what was learned from them; every one with no #N), jobs [#N...] (archived, not "
         "deleted: jobs archived lists them, and they cannot be resumed; every stopped and finished one with no "
@@ -658,7 +660,7 @@ COMMANDS = [
                 "parts",
                 "+",
                 "PART",
-                "languages, memory, learned, docs, models, "
+                "languages, memory, learned, docs, searches, models, "
                 "runs, commands, history, exercise, read "
                 "[#N...] or jobs [#N...]",
             )
@@ -666,12 +668,16 @@ COMMANDS = [
         options=("yes",),
         rows=[
             (
-                "clear languages | memory | learned",
-                "what was learned: per language, for any language, by learn",
+                "clear languages | learned",
+                "what was learned: lessons per language and for any, by learn",
             ),
             (
-                "clear docs | models | runs | commands",
-                "fetched docs, model measures, the project list, your commands",
+                "clear memory",
+                "what tinker memory shows: episodes, memories, traits, questions, the dream",
+            ),
+            (
+                "clear docs | searches | models | runs | commands",
+                "fetched docs, planned web searches, model measures, the project list, your commands",
             ),
             ("clear exercise", "the exercises: their projects, measures and where each stopped"),
             ("clear read [#N...]", "readings: their text and what was learned from them (all, with no #N)"),

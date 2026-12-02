@@ -328,7 +328,6 @@ MAX_RECALL_TOPICS = 6
 TOPIC_RELEVANT_SIMILARITY = 0.6
 PER_PAGE = 10
 NUMBERED_PARTS = ("jobs", "read")
-
 JOB_STOP_SIGNAL = signal.SIGUSR2
 MESSAGE_KEPT_SECONDS = 24 * 3600
 GLANCE_KEPT_SECONDS = 120
@@ -351,6 +350,24 @@ class Page:
 def home_root():
     named = os.environ.get(HOME_ENV)
     return Path(named) if named else Path(__file__).resolve().parent.parent / STATE_DIR
+
+
+@dataclass(frozen=True)
+class Part:
+    collections: tuple
+    about: str
+    logs: tuple = ()
+
+    def entries(self, store):
+        return sum(store.count(collection) for collection in self.collections) + sum(
+            len(store.entries(log)) for log in self.logs
+        )
+
+    def delete(self, store):
+        for collection in self.collections:
+            store.delete(collection)
+        for log in self.logs:
+            store.drop_log(log)
 
 
 class Home:
@@ -467,29 +484,33 @@ class Home:
     @staticmethod
     def parts():
         return {
-            "languages": (
-                ["languages"],
-                "per language: the toolchain that worked, its fixes, its lessons",
+            "languages": Part(
+                ("languages", "memory"),
+                "the toolchain that worked per language, its fixes, and the lessons per language and for any",
             ),
-            "memory": (["memory"], "lessons that hold for any language"),
-            "learned": (["learned", "embeddings"], "what tinker learn learned, and its index"),
-            "docs": (
-                ["sources"],
+            "memory": Part(
+                ("episodes", "memories", "traits", "questions", "dream"),
+                "what tinker memory shows: episodes, memories, traits, questions, the dream",
+                ("dream events",),
+            ),
+            "learned": Part(("learned", "embeddings"), "what tinker learn learned, and its index"),
+            "docs": Part(
+                ("sources",),
                 "the documentation pages tinker learn fetched, cleaned, per topic and version",
             ),
-            "searches": (["search plans"], "the web searches the model planned for each need"),
-            "models": (["models"], "what calibration measured for each model"),
-            "runs": (
-                ["projects", "runs"],
+            "searches": Part(("search plans",), "the web searches the model planned for each need"),
+            "models": Part(("models",), "what calibration measured for each model"),
+            "runs": Part(
+                ("projects", "runs"),
                 "the list of projects and a line about each run (projects keep their own .tinker)",
             ),
-            "commands": (["commands"], "your commands Tinker may use"),
-            "history": (
-                ["chat history"],
+            "commands": Part(("commands",), "your commands Tinker may use"),
+            "history": Part(
+                ("chat history",),
                 "what the chats showed, and what you asked (their messages go from the chats in a day)",
             ),
-            "exercise": (
-                ["exercise"],
+            "exercise": Part(
+                ("exercise",),
                 "the exercises: each language's practice projects, what they "
                 "measured, and where each stopped",
             ),
@@ -498,13 +519,13 @@ class Home:
     @classmethod
     def clear(cls, names, yes=False):
         names = cls.known_parts(names)
-        held = {name: cls.entries_in(name) for name in names}
-        if not any(held.values()):
+        held = {name: entries for name in names if (entries := cls.entries_in(name))}
+        if not held:
             say.info(f"Nothing to clear: {', '.join(names)} {'is' if len(names) == 1 else 'are'} empty.")
             return
         confirm_deletion(
             "This deletes:",
-            [f"{name}: {cls.parts()[name][1]} ({entries} entries)" for name, entries in held.items()],
+            [f"{name}: {cls.parts()[name].about} ({entries} entries)" for name, entries in held.items()],
             f"tinker clear {' '.join(names)}",
             yes,
         )
@@ -524,15 +545,11 @@ class Home:
 
     @classmethod
     def entries_in(cls, name):
-        collections, _ = cls.parts()[name]
-        store = cls.store()
-        return sum(store.count(collection) for collection in collections)
+        return cls.parts()[name].entries(cls.store())
 
     @classmethod
     def delete_part(cls, name):
-        collections, _ = cls.parts()[name]
-        for collection in collections:
-            cls.store().delete(collection)
+        cls.parts()[name].delete(cls.store())
 
     @classmethod
     def keep_awake(cls, pid=None):

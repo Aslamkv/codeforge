@@ -752,10 +752,11 @@ tinker config web_timeout 60        # wait up to 60 seconds for each search engi
 
 Delete parts of Tinker's own records, or all of them (your projects and files stay; to delete your own files,
 such as old logs, ask in a chat). Each shows what it deletes and asks first
-(`--yes` skips that); `tinker help clear` lists every part:
+(`--yes` skips that; with nothing to delete it asks nothing). `jobs` and `read` each go on their own;
+`tinker help clear` lists every part:
 
 ```sh
-tinker clear memory runs            # lessons for any language, and the list of projects
+tinker clear memory runs            # what tinker memory shows, and the list of projects
 tinker clear read #2                # one reading: its text and what was learned from it
 tinker clear history                # what the chats showed
 tinker reset                        # everything

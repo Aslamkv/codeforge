@@ -130,10 +130,20 @@ def test_projects_are_named_with_an_at(tmp_path):
 
 @pytest.mark.spec("SET-9")
 def test_clear_runs_on_its_own(home_store):
-    home_store.put("memory", "any", {})
+    home_store.put("episodes", "1", {})
     with pytest.raises(SystemExit) as done:
         parse("clear", "memory", "--yes")
-    assert done.value.code == 0 and home_store.items("memory") == {}
+    assert done.value.code == 0 and home_store.items("episodes") == {}
+
+
+@pytest.mark.spec("SET-9")
+@pytest.mark.parametrize("parts", [("memory", "jobs"), ("jobs", "memory"), ("read", "jobs")])
+def test_clear_jobs_and_read_go_on_their_own(home_store, parts):
+    home_store.put("episodes", "1", {})
+    with pytest.raises(SystemExit) as done:
+        parse("clear", *parts, "--yes")
+    assert "jobs and read each go on their own" in str(done.value.code)
+    assert "1" in home_store.items("episodes")
 
 
 @pytest.mark.spec("CLI-2")

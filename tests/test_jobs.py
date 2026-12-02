@@ -471,7 +471,7 @@ def test_clear_jobs_archives_them_listed_apart_and_never_resumed(home_store, cap
         (["jobs", "#3"], "Job #3 is running: stop it first"),
         (["jobs", "#1"], "archived already"),
         (["jobs", "#9"], "No job #9"),
-        (["jobs", "memory"], "job numbers alone"),
+        (["jobs", "soon"], "job numbers alone"),
     ):
         with pytest.raises(SystemExit, match=why):
             Cli.cleared(words, yes=True)

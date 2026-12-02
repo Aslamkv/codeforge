@@ -857,7 +857,7 @@ def desk(tmp_path, monkeypatch, home_store):
     desk.ran = []
     ran = lambda words, **options: desk.ran.append(words) or f"output of {' '.join(words)}"
     monkeypatch.setattr(desk, "tinker", ran)
-    monkeypatch.setattr(desk, "printed", ran)
+    monkeypatch.setattr(desk, "previewed", lambda words: (True, ran(words)))
     monkeypatch.setattr(desk, "apart", lambda work: work())
     yield desk, channel, script
     desk.stop_task()
@@ -1031,16 +1031,39 @@ def typed_at_the_terminal(monkeypatch, line):
     return handed, happened
 
 
+def previewing(desk, monkeypatch, returncode, stdout, stderr=""):
+    done = subprocess.CompletedProcess([], returncode, stdout, stderr)
+    monkeypatch.setattr(desk, "run_tinker", lambda arguments, timeout, env=None: done)
+    monkeypatch.setattr(desk, "previewed", Desk.previewed.__get__(desk))
+
+
 @pytest.mark.spec("CNV-9")
 def test_a_deletion_whose_preview_fails_answers_with_the_error_and_waits_for_nothing(desk, monkeypatch):
     desk, channel, _ = desk
-    failed = subprocess.CompletedProcess([], 1, "", "No reading #15\n")
-    monkeypatch.setattr(desk, "run_tinker", lambda arguments, timeout, env=None: failed)
-    monkeypatch.setattr(desk, "printed", Desk.printed.__get__(desk))
+    previewing(desk, monkeypatch, 1, "", "No reading #15\n")
     answer = desk.answer(Message("1", "/read forget #15"), channel)
     assert "No reading #15" in answer and "/confirm" not in answer
     assert not any("/confirm" in text for text in channel.texts())
     assert desk.questions.waiting(channel, "1") is None
+
+
+@pytest.mark.spec("SET-8")
+def test_a_deletion_with_nothing_to_delete_answers_its_preview_and_waits_for_nothing(desk, monkeypatch):
+    desk, channel, _ = desk
+    previewing(desk, monkeypatch, 0, "Nothing to clear.\n")
+    answer = desk.answer(Message("1", "/clear memory"), channel)
+    assert "Nothing to clear." in answer and "/confirm" not in answer
+    assert not any("/confirm" in text for text in channel.texts())
+    assert desk.questions.waiting(channel, "1") is None
+
+
+@pytest.mark.spec("SET-8")
+def test_a_deletion_whose_preview_would_ask_waits_for_confirm(desk, monkeypatch):
+    desk, channel, _ = desk
+    previewing(desk, monkeypatch, 1, "Forgets 2 memories.\n")
+    assert desk.answer(Message("1", "/clear memory"), channel) is None
+    assert "Forgets 2 memories." in channel.texts()[-1] and "👉 `/confirm`" in channel.texts()[-1]
+    assert desk.questions.waiting(channel, "1") is not None
 
 
 @pytest.mark.spec("CNV-9", "REM-9", "REM-10")

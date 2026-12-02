@@ -155,7 +155,7 @@ the last column:
 | `config` | the settings that differ from `DEFAULT_CONFIG` | |
 | `models` | what calibration measured for each model | `models` |
 | `languages` | per language: the toolchain that worked, toolchain fixes, lessons, proven facts | `languages` |
-| `memory` | lessons for any language | `memory` |
+| `memory` | lessons for any language | `languages` |
 | `learned` | what was learned from the web about each topic, with sources, and what each reading teaches | `learned` |
 | `embeddings` | the embedding of each learned text, per embedding model | `learned` |
 | `sources` | the cleaned documentation pages a learn read for each topic, per version (`slug@version`) | `docs` |
@@ -176,13 +176,13 @@ the last column:
 | log `journal #N` | job #N's requests (model calls, web searches, page fetches) with their answers, until it finishes | `jobs` |
 | `job queue`, `job runner` | the job numbers in the queue, head first (**JOB-8**); the live Tinker that starts its head (**JOB-9**) | `jobs` |
 | `instructions`, `instruction numbers` | every instruction: its number, title, request, thread, working folder and runs (**INS-1**); the last number given | |
-| `episodes` | what each chat request, command line and build did (**REM-1**) | |
-| `memories` | what the dream kept of the episodes (**REM-3**) | |
-| `traits` | who the person is and who Tinker is for them (**REM-5**) | |
+| `episodes` | what each chat request, command line and build did (**REM-1**) | `memory` |
+| `memories` | what the dream kept of the episodes (**REM-3**) | `memory` |
+| `traits` | who the person is and who Tinker is for them (**REM-5**) | `memory` |
 | `routes` | which message pattern means which command line, as learned from the person (**RTE-1**) | |
-| `questions` | the questions that wait for the person, each with the thought behind it and Tinker's guess at the answer, and those answered or skipped (**REM-15**) | |
-| `dream` | the dream's last state (`state`), with the reflection's last thoughts (**DRM-11**), and the notes Tinker keeps about itself (`notes`, **REF-6**) | |
-| log `dream events` | every change a dream made (**DRM-7**) | |
+| `questions` | the questions that wait for the person, each with the thought behind it and Tinker's guess at the answer, and those answered or skipped (**REM-15**) | `memory` |
+| `dream` | the dream's last state (`state`), with the reflection's last thoughts (**DRM-11**), and the notes Tinker keeps about itself (`notes`, **REF-6**) | `memory` |
+| log `dream events` | every change a dream made (**DRM-7**) | `memory` |
 
 Jobs, readings, instructions and the chat history are numbered lists (`Numbered`, **SET-11**). `#N` names an entry. A list
 shows them newest first, a page at a time, and a page that has more after it names the command for the next.
@@ -344,14 +344,18 @@ The home and its database, the settings, numbered lists, and the one way to dele
   deletes (or archives), item by item, asks, and only then deletes. With `yes` (`--yes`, or `confirm` in a
   chat) it does not ask. With no terminal to ask in, it deletes nothing and exits, saying how to confirm
   (`Nothing deleted: run COMMAND in a terminal to confirm, or add --yes.`); a no exits with `Nothing deleted.`
-  (an archive says `Nothing archived`). With nothing to delete, it asks nothing (`clear` and `reset` say so).
+  (an archive says `Nothing archived`). With nothing to delete, it asks nothing (`clear` and `reset` say so),
+  and a chat then shows that answer with no `/confirm`.
   `Home.reset(yes)` deletes the home folder this way. It refuses a folder not named `.tinker`, and does
   nothing when the folder is missing.
 - **SET-9** `tinker clear PART` names exactly these parts: languages, memory, learned, docs, searches, models,
   runs, commands, history, exercise, jobs and read ([State](#state) shows what each holds). `jobs` and `read` take
-  numbers (`#N`), and their own modules clear them (**JOB-11**, **RDG-15**). `Home.clear(names, yes)` deletes
-  only the named parts from the home database, as a deletion (**SET-8**). It rejects an unknown part by
-  listing the parts.
+  numbers (`#N`), and their own modules clear them (**JOB-11**, **RDG-15**), each on its own: a `jobs` or `read`
+  among other parts is rejected, saying so. `Home.clear(names, yes)` deletes only the named parts from the home
+  database, in one deletion (**SET-8**) that lists each named part holding entries (`tinker clear memory
+  exercise`); with none holding any it says `Nothing to clear`. `memory` is what `tinker memory` shows; the
+  id counters of its lists are kept by a clear, so an old id never names a new entry. It rejects an unknown part
+  by listing the parts.
 - **SET-10** `Home.keep_awake()` keeps the computer awake with `caffeinate` (macOS) or `systemd-inhibit`
   (Linux), tied to Tinker's process. It does nothing when neither tool is there, and it never raises.
 - **SET-11** `Numbered(collection, counter)` is one numbered list in the home database. `add(entry)` keeps the

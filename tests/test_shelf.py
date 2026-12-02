@@ -779,7 +779,7 @@ def test_the_reading_list_is_shown_and_cleared(
     assert Readings.get(1) is None and Library.read("read-1") is None and list(Readings.all()) == [2]
     assert Principles(None).all() == [] and not file.exists()
     with pytest.raises(SystemExit, match="reading numbers alone"):
-        cli.Cli.cleared(["read", "memory"], yes=True)
+        cli.Cli.cleared(["read", "soon"], yes=True)
     cli.Cli.cleared(["read"], yes=True)
     assert Readings.all() == {}
 

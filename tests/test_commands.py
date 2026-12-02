@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from conftest import MEASURED
 
@@ -19,7 +21,7 @@ from tinkerkit.commands import (
     word_matches,
 )
 from tinkerkit.messages import Text
-from tinkerkit.settings import Config
+from tinkerkit.settings import Config, Home
 from tinkerkit.system import SYSTEM_WORDS
 
 
@@ -36,6 +38,16 @@ def test_every_command_is_defined_once_with_all_it_needs():
 def test_clear_and_reset_name_what_they_delete_as_tinkers_own_records():
     whats = {command.name: command.what for command in COMMANDS if command.name in ("clear", "reset")}
     assert all("Tinker's own records" in what for what in whats.values()) and len(whats) == 2
+
+
+@pytest.mark.spec("SET-9")
+def test_help_clear_names_exactly_the_parts_clear_deletes():
+    clear = BY_NAME["clear"]
+    parts = set(Home.parts()) | {"jobs", "read"}
+    listed = set(re.findall(r"[a-z]+", clear.arguments[0].help)) - {"or"}
+    row_words = {word for row, _ in clear.rows for word in re.findall(r"[a-z]+", row.removeprefix("clear"))}
+    assert listed == parts and parts <= row_words
+    assert all(re.search(rf"\b{part} [(\[]", clear.about) for part in parts)
 
 
 @pytest.mark.spec("CMD-1")

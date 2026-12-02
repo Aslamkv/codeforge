@@ -246,14 +246,55 @@ def test_end_of_input_or_ctrl_c_at_a_deletion_deletes_nothing(monkeypatch, stop)
 @pytest.mark.spec("SET-9")
 def test_clear_deletes_only_the_named_parts(home_store, capsys):
     home_store.put("languages", "python", {})
-    home_store.put("memory", "any", {})
+    home_store.put("episodes", "e1", {})
     home_store.put("models", "m", {})
     home_store.put("learned", "flask", {})
     Home.clear(["languages", "memory", "learned"], yes=True)
-    assert home_store.items("languages") == {} and home_store.items("memory") == {}
+    assert home_store.items("languages") == {} and home_store.items("episodes") == {}
     assert home_store.items("learned") == {}
     assert home_store.items("models") == {"m": {}}
     assert "Cleared languages, memory, learned." in capsys.readouterr().out
+
+
+MEMORY_LISTS = ("episodes", "memories", "traits", "questions", "dream")
+MEMORY_COUNTERS = ("episode_ids", "memory_ids", "trait_ids", "question_ids")
+
+
+@pytest.mark.spec("SET-9")
+def test_clear_memory_deletes_what_tinker_memory_shows_and_keeps_the_id_counters(home_store):
+    for collection in MEMORY_LISTS:
+        home_store.put(collection, "1", {})
+    for counter in MEMORY_COUNTERS:
+        home_store.put(counter, "last", 7)
+    home_store.append("dream events", {"kind": "noted"})
+    home_store.put("routes", "r1", {})
+    home_store.put("memory", "any", {})
+    Home.clear(["memory"], yes=True)
+    assert all(home_store.items(collection) == {} for collection in MEMORY_LISTS)
+    assert home_store.entries("dream events") == []
+    assert all(home_store.items(counter) == {"last": 7} for counter in MEMORY_COUNTERS)
+    assert home_store.items("routes") == {"r1": {}}
+    assert home_store.items("memory") == {"any": {}}
+
+
+@pytest.mark.spec("SET-9")
+def test_clear_languages_deletes_the_lessons_for_any_language_too(home_store):
+    home_store.put("languages", "python", {})
+    home_store.put("memory", "any", {})
+    Home.clear(["languages"], yes=True)
+    assert home_store.items("languages") == {} and home_store.items("memory") == {}
+
+
+@pytest.mark.spec("SET-8", "SET-9")
+def test_clear_lists_only_the_parts_holding_entries(home_store, monkeypatch):
+    listed = []
+    monkeypatch.setattr(
+        "tinkerkit.settings.confirm_deletion", lambda title, lines, command, yes: listed.extend(lines)
+    )
+    home_store.append("dream events", {"kind": "noted"})
+    Home.clear(["memory", "exercise"], yes=True)
+    assert [line.split(":")[0] for line in listed] == ["memory"]
+    assert "(1 entries)" in listed[0]
 
 
 @pytest.mark.spec("SET-9")
@@ -281,11 +322,11 @@ def test_clear_with_nothing_there(capsys):
 
 @pytest.mark.spec("SET-9")
 def test_clear_outside_a_terminal_without_yes_deletes_nothing(home_store, monkeypatch):
-    home_store.put("memory", "any", {})
+    home_store.put("episodes", "e1", {})
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     with pytest.raises(SystemExit, match="Nothing deleted"):
         Home.clear(["memory"])
-    assert home_store.items("memory") == {"any": {}}
+    assert home_store.items("episodes") == {"e1": {}}
 
 
 @pytest.mark.spec("SET-10")

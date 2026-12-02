@@ -1969,9 +1969,11 @@ class Desk:
 
     def ask_first(self, channel, chat, words):
         try:
-            preview = self.printed(words)
+            asks, preview = self.previewed(words)
         except PreviewFailed as failed:
             return md(t"⚙️ **{' '.join(words)}**\n{str(failed):block}")
+        if not asks:
+            return md(t"🤷 **{' '.join(words)}**\n{preview:block}")
         shown = channel.show(
             chat,
             None,
@@ -2202,11 +2204,11 @@ class Desk:
         self.exits.nonzero = bool(done.returncode)
         return shown_output(done.stdout + done.stderr)
 
-    def printed(self, arguments):
+    def previewed(self, arguments):
         done = self.run_tinker(arguments, 120)
         if done.returncode and not done.stdout.strip():
             raise PreviewFailed(shown_output(done.stderr))
-        return shown_output(done.stdout)
+        return bool(done.returncode), shown_output(done.stdout)
 
     def run_tinker(self, arguments, timeout, env=None):
         return subprocess.run(

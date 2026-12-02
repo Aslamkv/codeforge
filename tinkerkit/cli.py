@@ -269,6 +269,10 @@ class Cli:
 
     @staticmethod
     def cleared(parts, yes):
+        if Cli.numbered_among_others(parts):
+            raise SystemExit(
+                "tinker clear: jobs and read each go on their own: tinker clear jobs #N, tinker clear read #N"
+            )
         if parts[0] not in NUMBERED_PARTS:
             return Home.clear(parts, yes)
         numbers = [job_number(word) for word in parts[1:]]
@@ -281,6 +285,11 @@ class Cli:
         if parts[0] == "jobs":
             return archived(numbers, yes)
         shelf.forgotten(numbers, yes)
+
+    @staticmethod
+    def numbered_among_others(parts):
+        named = [word for word in parts if word in (*Home.parts(), *NUMBERED_PARTS)]
+        return named != parts[:1] and any(word in NUMBERED_PARTS for word in named)
 
     @staticmethod
     def known_command(argv):
