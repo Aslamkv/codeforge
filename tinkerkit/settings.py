@@ -489,8 +489,8 @@ class Home:
                 "the toolchain that worked per language, its fixes, and the lessons per language and for any",
             ),
             "memory": Part(
-                ("episodes", "memories", "traits", "questions", "dream"),
-                "what tinker memory shows: episodes, memories, traits, questions, the dream",
+                ("episodes", "memories", "traits", "routes", "questions", "dream"),
+                "what tinker memory shows: episodes, memories, traits, routes, questions, the dream",
                 ("dream events",),
             ),
             "learned": Part(("learned", "embeddings"), "what tinker learn learned, and its index"),

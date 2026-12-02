@@ -4734,6 +4734,22 @@ def test_a_correction_after_the_correction_time_leaves_the_chat_episode(talking,
     assert answered_then(desk, channel, fake_ollama, monkeypatch, "no, I meant tomorrow") == ["answered"]
 
 
+@pytest.mark.spec("RTE-6", "RTE-7")
+def test_a_glance_learned_from_a_correction_is_proposed_and_a_no_retires_it(talking):
+    desk, channel, fake_ollama = talking
+    learned_route(pattern_of("hi"), "none", confirmed=True)
+    fake_ollama.reply("Hello!")
+    say(desk, channel, "hi")
+    wait_until(lambda: any("Hello!" in text for text in channel.texts()))
+    say(desk, channel, "/memory")
+    ran = list(desk.ran)
+    say(desk, channel, "hi")
+    wait_until(lambda: "Shall I?" in channel.texts()[-1])
+    assert channel.texts()[-1].startswith("I think you mean memory") and desk.ran == ran
+    say(desk, channel, "/cancel")
+    assert Routes().find(pattern_of("hi")) is None
+
+
 def answered_twice(desk, channel, fake_ollama, then):
     learned_route(pattern_of(WEATHER), "none", confirmed=True)
     learned_route(pattern_of(then), "none", confirmed=True)

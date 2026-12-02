@@ -412,6 +412,20 @@ def test_a_quiet_instruct_deleting_or_confirmed_line_is_not_proposed(home_store)
     assert not any(heard.proposes(chat) for chat in ["quiet", "instruct", "deletes", "confirmed", "none"])
 
 
+@pytest.mark.spec("RTE-6", "RTE-7")
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_glance_learned_from_a_correction_is_proposed_and_only_a_yes_confirms_it(home_store, yes):
+    Routes().apply([{"op": "add", "pattern": "hi", "line": "/jobs", "source": "correction"}], NOW)
+    heard = RouteFeedback(Routes(), lambda: KNOWN, lambda line: line == "/jobs")
+    heard.routed("chat", "hi", "/jobs", Routes().find("hi"), NOW)
+
+    proposed = heard.proposes("chat")
+    heard.answered("chat", yes, LATER)
+
+    (route,) = Routes().all()
+    assert proposed and route["status"] == ("confirmed" if yes else "retired")
+
+
 @pytest.mark.spec("RTE-7")
 def test_an_instruct_whose_next_message_is_not_a_cancel_is_a_quiet_yes(home_store):
     heard = instructed()

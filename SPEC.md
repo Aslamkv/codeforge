@@ -179,7 +179,7 @@ the last column:
 | `episodes` | what each chat request, command line and build did (**REM-1**) | `memory` |
 | `memories` | what the dream kept of the episodes (**REM-3**) | `memory` |
 | `traits` | who the person is and who Tinker is for them (**REM-5**) | `memory` |
-| `routes` | which message pattern means which command line, as learned from the person (**RTE-1**) | |
+| `routes` | which message pattern means which command line, as learned from the person (**RTE-1**) | `memory` |
 | `questions` | the questions that wait for the person, each with the thought behind it and Tinker's guess at the answer, and those answered or skipped (**REM-15**) | `memory` |
 | `dream` | the dream's last state (`state`), with the reflection's last thoughts (**DRM-11**), and the notes Tinker keeps about itself (`notes`, **REF-6**) | `memory` |
 | log `dream events` | every change a dream made (**DRM-7**) | `memory` |
@@ -1946,7 +1946,8 @@ model.
   (`/cancel`). The chat then waits for the answer (`WaitingRoute`). Yes (or a yes in words, **CNV-10**) runs the
   line; no shows `🚫 Not run`; any other plain message is an amend: the model routes again with the original message, the proposal and the amend, and its
   new lines go through this rule again, learned under the original message's pattern; any answer to the amend ends
-  it. A routed `/instruct` uses its own proposal (**INS-2**).
+  it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
+  (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
 - **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance or `none` that ran with no
   correction, an `/instruct` whose first proposal was neither cancelled nor left, **CNV-18**), adds the line as a
   candidate (source `model`) when no route gave it, and confirms the candidate that gave it; a reply from memory

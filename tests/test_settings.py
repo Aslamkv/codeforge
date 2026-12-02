@@ -256,8 +256,8 @@ def test_clear_deletes_only_the_named_parts(home_store, capsys):
     assert "Cleared languages, memory, learned." in capsys.readouterr().out
 
 
-MEMORY_LISTS = ("episodes", "memories", "traits", "questions", "dream")
-MEMORY_COUNTERS = ("episode_ids", "memory_ids", "trait_ids", "question_ids")
+MEMORY_LISTS = ("episodes", "memories", "traits", "routes", "questions", "dream")
+MEMORY_COUNTERS = ("episode_ids", "memory_ids", "trait_ids", "route_ids", "question_ids")
 
 
 @pytest.mark.spec("SET-9")
@@ -267,13 +267,11 @@ def test_clear_memory_deletes_what_tinker_memory_shows_and_keeps_the_id_counters
     for counter in MEMORY_COUNTERS:
         home_store.put(counter, "last", 7)
     home_store.append("dream events", {"kind": "noted"})
-    home_store.put("routes", "r1", {})
     home_store.put("memory", "any", {})
     Home.clear(["memory"], yes=True)
     assert all(home_store.items(collection) == {} for collection in MEMORY_LISTS)
     assert home_store.entries("dream events") == []
     assert all(home_store.items(counter) == {"last": 7} for counter in MEMORY_COUNTERS)
-    assert home_store.items("routes") == {"r1": {}}
     assert home_store.items("memory") == {"any": {}}
 
 

@@ -276,7 +276,7 @@ class RouteFeedback:
             masked.values,
             route and route["id"],
             now,
-            not confirmed and self.needs_yes(line),
+            not confirmed and (learned_from_a_correction(route) or self.needs_yes(line)),
             confirmed,
         )
         if confirmed:
@@ -339,6 +339,10 @@ class RouteFeedback:
         if last.route_id:
             return [{"op": "confirm", "id": last.route_id}]
         return [{"op": "add", "pattern": last.pattern, "line": last.line, "source": "model"}]
+
+
+def learned_from_a_correction(route):
+    return bool(route) and route["source"] == "correction"
 
 
 class KeptEpisode(NamedTuple):
