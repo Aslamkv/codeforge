@@ -703,11 +703,11 @@ def test_lasts_calls_split_where_the_questions_would_pass_the_prompt_budget(home
 
 
 @pytest.mark.spec("DRM-3")
-def test_a_question_over_the_lasts_budget_is_sent_cut_when_its_digest_fails(home_store, monkeypatch):
+def test_a_question_over_the_budget_reaches_lasts_cut_when_its_digest_fails(home_store, monkeypatch):
     before = question()
     oversize = question(reply="x" * 2000)
     room = 2 * episode_chars(before)
-    prompt_room(home_store, room, Prompts.DREAM_LASTS_SYSTEM)
+    prompt_room(home_store, room)
     asked_model = replying(monkeypatch, {}, {}, lasts={oversize["id"]: "month"})
     dream().consolidate(NOW)
     sent = [shown for call in lasts_calls(asked_model) for shown in call["episodes"]]
@@ -810,15 +810,35 @@ def test_digest_segments_fit_the_budget_as_sent_escapes_included(home_store, mon
         messages[1]["content"] for messages in asked if messages[0]["content"] == Prompts.DREAM_DIGEST_SYSTEM
     ]
     assert sent and all(len(content) <= total - len(Prompts.DREAM_DIGEST_SYSTEM) for content in sent)
-    assert "".join(text for text in digest_texts(asked) if set(text) - {"s", "\n"}).startswith(message)
+    assert "".join(text for text in digest_texts(asked) if set(text) - {"s", "\n"}) == message
 
 
 @pytest.mark.spec("DRM-3")
-def test_a_question_over_the_lasts_budget_is_sent_digested(home_store, monkeypatch):
+def test_a_question_is_digested_once_and_both_calls_show_that_digest(home_store, monkeypatch):
+    room = 2 * episode_chars(question())
+    message = "y" * (3 * (len(Prompts.DREAM_CONSOLIDATE_SYSTEM) + room))
+    oversize = question(message=message)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {}, lasts={oversize["id"]: "month"}, digest=lambda text: "s")
+    dream().consolidate(NOW)
+    assert "".join(text for text in digest_texts(asked) if "y" in text) == message
+    shown = [
+        shown["person"]["message"]
+        for episodes in [*consolidate_episodes(asked), *(call["episodes"] for call in lasts_calls(asked))]
+        for shown in episodes
+        if shown["id"] == oversize["id"]
+    ]
+    assert len(shown) == 2 and shown[0] == shown[1] and "y" not in shown[0]
+    assert [memory["text"] for memory in memories().living()] == ["Paris."]
+    assert memories().same_answer(message)
+
+
+@pytest.mark.spec("DRM-3")
+def test_a_question_over_the_budget_reaches_lasts_digested(home_store, monkeypatch):
     before = question()
     oversize = question(reply="x" * 2000)
     room = 2 * episode_chars(before)
-    prompt_room(home_store, room, Prompts.DREAM_LASTS_SYSTEM)
+    prompt_room(home_store, room)
     asked_model = replying(
         monkeypatch, {}, {}, lasts={oversize["id"]: "month"}, digest=lambda text: "a short summary"
     )

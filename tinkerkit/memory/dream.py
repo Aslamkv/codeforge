@@ -85,12 +85,18 @@ def lasts_room():
     return Models.quick_prompt_chars(Prompts.DREAM_LASTS_SYSTEM)
 
 
-def lasts_asked(questions, room):
+def digest_room():
+    return Models.quick_prompt_chars(
+        max(Prompts.DREAM_CONSOLIDATE_SYSTEM, Prompts.DREAM_LASTS_SYSTEM, key=len)
+    )
+
+
+def lasts_asked(questions):
     reply = asked(
         Prompts.DREAM_LASTS_SYSTEM,
         json.dumps(
             {
-                "episodes": [by_speaker(digested(episode, room)) for episode in questions],
+                "episodes": [by_speaker(episode) for episode in questions],
                 "questions": [episode["id"] for episode in questions],
             },
             ensure_ascii=False,
@@ -236,6 +242,7 @@ class Dream:
         self.changed = []
         self.count = 0
         self.state = new_state()
+        self.digests = {}
 
     def run(self, now=None):
         if not Models.quick():
@@ -290,9 +297,9 @@ class Dream:
 
     def answers(self, batch, now):
         questions = {episode["id"]: episode for episode in answered_in_words(batch)}
-        room = lasts_room()
-        for group in fitting_batches(list(questions.values()), room):
-            for episode_id, lasts in lasts_asked(group, room).items():
+        shown = [self.shown(episode) for episode in questions.values()]
+        for group in fitting_batches(shown, lasts_room()):
+            for episode_id, lasts in lasts_asked(group).items():
                 episode = questions.get(episode_id)
                 if episode and lasts_found("answer", lasts):
                     self.logged("consolidate", *self.answered(episode, lasts, now))
@@ -324,9 +331,15 @@ class Dream:
         related = self.memories.hits(
             " ".join(recall_text(episode) for episode in batch), [recall_text(memory) for memory in living]
         )
-        room = consolidate_room()
-        episodes = [by_speaker(digested(episode, room)) for episode in batch]
-        return batch_json(episodes, fitting_memories(episodes, [living[index] for index in related], room))
+        episodes = [by_speaker(self.shown(episode)) for episode in batch]
+        return batch_json(
+            episodes, fitting_memories(episodes, [living[index] for index in related], consolidate_room())
+        )
+
+    def shown(self, episode):
+        if episode["id"] not in self.digests:
+            self.digests[episode["id"]] = digested(episode, digest_room())
+        return self.digests[episode["id"]]
 
     def revise(self, now=None):
         changed = self.changed_in_dream()

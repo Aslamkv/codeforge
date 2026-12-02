@@ -2036,8 +2036,9 @@ the person (**INT**).
   conclusion, and the joined summaries are summarized again until they fit; a digest call that fails leaves the
   text cut to fit instead. The recalled memories the batch shows count in its budget: they fill what its
   episodes leave, best ranked first; a memory whose text does not fit is shown by its gist alone, and the lowest
-  ranked that still do not fit are left out. The lasts call is split and digested the same way, its budget less
-  `DREAM_LASTS_SYSTEM`.
+  ranked that still do not fit are left out. The lasts call is split the same way, its budget less
+  `DREAM_LASTS_SYSTEM`. Each episode is digested at most once a dream, to the budget less the longer of the two
+  system prompts, and both calls show that digest.
   Each episode of the batch keeps its id, chat and time and names who each other part came from: `person`
   holds what the person said (its message, request or task), `tinker` all Tinker said and did (its reply,
   commands, output, status), so a person memory rests only on the person's own words.
