@@ -90,6 +90,11 @@ def clock(monkeypatch):
     return clock
 
 
+@pytest.fixture(autouse=True, scope="session")
+def home_between_tests(tmp_path_factory):
+    Home.root = tmp_path_factory.mktemp("home-between-tests") / ".tinker"
+
+
 @pytest.fixture(autouse=True)
 def tinker_home(tmp_path, monkeypatch):
     home = tmp_path / "tinker-home" / ".tinker"

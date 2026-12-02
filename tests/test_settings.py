@@ -33,6 +33,11 @@ def test_home_follows_tinker_home_when_it_is_set(tmp_path, monkeypatch):
     assert settings.home_root() == Path(settings.__file__).resolve().parent.parent / ".tinker"
 
 
+def test_a_thread_that_outlives_its_test_finds_a_throwaway_home(monkeypatch):
+    monkeypatch.undo()
+    assert not Home.root.is_relative_to(REAL_HOME)
+
+
 @pytest.mark.spec("SET-2")
 def test_default_config():
     assert settings.DEFAULT_CONFIG == {
