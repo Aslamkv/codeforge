@@ -1948,8 +1948,8 @@ model.
   (**REM-12**) is no quiet yes and teaches no route. A no retires the candidate that gave it (a model line keeps
   nothing), and so do an amend, a left routed `/instruct` and a routed line that ran and exited nonzero (no quiet
   yes). A correction is the chat's next message within `ROUTE_CORRECTION_SECONDS` (120) that is a `/command`
-  other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or `/help` (it asks,
-  never corrects) or starts with `no` or
+  other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or `/help` (it asks:
+  no yes and no correction, so the message after it may still correct) or starts with `no` or
   `I meant`: it retires the route used
   (why: the correction), and a `/command` correction adds a candidate from the message's pattern to that line
   (source `correction`). A confirmed route's line runs at once and counts a use. A reply the model failed to give

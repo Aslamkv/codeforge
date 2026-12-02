@@ -617,7 +617,8 @@ In a chat, `memory graph` and `dream graph` send the graph as a page to open on 
 Tinker learns how you talk to it. When it isn't sure what a message means, it asks in plain words ("I think you
 want me to … Shall I?", with ✅ Yes and ❌ No buttons in Telegram). Each yes teaches it that kind of message, so
 next time it runs the command at once with no model call. A no, or a correction right after ("no, I meant …" or
-the /command you wanted), makes it unlearn that reading; `/help` right after only asks, so it corrects nothing.
+the /command you wanted), makes it unlearn that reading; `/help` right after only asks: it
+neither confirms nor corrects, so the command you send after it still counts as the correction.
 
 `interact` (or `tinker interact` for a terminal chat already in it) opens a dialogue about the questions the
 dreams left, one at a time: Tinker says what it has been thinking, the question and its guess at your answer.

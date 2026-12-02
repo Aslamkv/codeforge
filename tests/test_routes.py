@@ -461,9 +461,18 @@ def test_a_proposal_answer_is_never_a_correction(answer):
 
 
 @pytest.mark.spec("RTE-7")
-@pytest.mark.parametrize("question", ["/help", "/help dream"])
-def test_help_is_never_a_correction(question):
-    assert not is_correction(question)
+@pytest.mark.parametrize("question", ["/help", "/help jobs"])
+def test_help_after_a_route_is_no_yes_and_the_next_message_may_still_correct(home_store, question):
+    heard = routed()
+
+    heard.heard("chat", question, LATER)
+    assert Routes().find("show jobs")["status"] == "candidate"
+
+    heard.heard("chat", "/runs", LATER)
+    assert {route["line"]: route["status"] for route in Routes().all()} == {
+        "/jobs": "retired",
+        "/runs": "candidate",
+    }
 
 
 @pytest.mark.spec("RTE-7")
@@ -628,12 +637,14 @@ def test_a_command_in_time_fails_the_last_episode_but_corrects_nothing(home_stor
 
 
 @pytest.mark.spec("REM-1", "RTE-7")
-def test_help_in_time_leaves_the_last_episode_unfailed(home_store):
+def test_help_in_time_leaves_the_last_episode_unfailed_and_open_to_a_correction(home_store):
     episodes = kept_episode()
 
     episodes.heard("chat", "/help", LATER)
-
     assert episode_status() != "failed"
+
+    episodes.heard("chat", "/weather paris", LATER)
+    assert episode_status() == "failed"
 
 
 @pytest.mark.spec("REM-1")

@@ -310,7 +310,7 @@ class RouteFeedback:
         self.routes.apply(self.retired(last, "exited nonzero"), now)
 
     def heard(self, chat, text, now):
-        if self.proposes(chat) or text.split() in ([CONFIRM], [CANCEL]):
+        if self.proposes(chat) or text.split() in ([CONFIRM], [CANCEL]) or asks_help(text):
             return
         last = self.last.get(chat)
         if last is None or (instructs(last.line) and text.split() == [CANCEL]):
@@ -372,6 +372,8 @@ class ChatEpisodes:
         return [episode.episode_id for episode in self.since_heard.get(chat, [])]
 
     def heard(self, chat, text, now):
+        if asks_help(text):
+            return
         kept = self.since_heard.pop(chat, [])
         in_time = kept and (now - kept[-1].at).total_seconds() <= ROUTE_CORRECTION_SECONDS
         self.corrected[chat] = kept[0].text if in_time and is_word_correction(text) else ""
@@ -398,8 +400,11 @@ def is_correction(text):
 
 
 def is_command_correction(text):
-    words = text.split()
-    return text.startswith("/") and words not in PROPOSAL_ANSWERS and words[0] != HELP
+    return text.startswith("/") and text.split() not in PROPOSAL_ANSWERS
+
+
+def asks_help(text):
+    return text.split()[:1] == [HELP]
 
 
 def is_word_correction(text):
