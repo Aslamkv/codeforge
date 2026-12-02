@@ -52,6 +52,7 @@ from tinkerkit.chat.shell import (
 from tinkerkit.commands import BY_NAME, COMMANDS, GROUPS, command_of
 from tinkerkit.desk import (
     ALL_FOR_NOW,
+    CHAT_COMMAND_OUTPUT_READ_CHARS,
     PAUSE_OUTSIDE,
     STILL_THINKING,
     UNDO_OUTSIDE,
@@ -517,6 +518,44 @@ def test_the_command_tell_gets_what_the_command_does(measured_model, fake_ollama
     Talk("cmds").tell(Recorder(), "1", "how much ram", "/system ram", "", "8 GB free", "low")
     user = fake_ollama.calls[-1]["messages"][1]["content"]
     assert f"Command: /system ram — {BY_NAME['system'].what}\n" in user
+
+
+def told_output(fake_ollama, output):
+    fake_ollama.reply("told")
+    Talk("cmds").tell(Recorder(), "1", "help", "/help", "", output, "low")
+    return fake_ollama.calls[-1]["messages"][1]["content"].split("Output:\n", 1)[1]
+
+
+@pytest.mark.spec("CNV-12")
+def test_the_command_tell_cuts_a_long_output_at_a_line_start(measured_model, fake_ollama):
+    lines = [f"[PROJECT] line {number}" for number in range(CHAT_COMMAND_OUTPUT_READ_CHARS // 10)]
+    output = "\n".join(lines)
+    sent = told_output(fake_ollama, output)
+    assert len(sent) <= CHAT_COMMAND_OUTPUT_READ_CHARS
+    assert sent.split("\n", 1)[0] in lines
+    assert output.endswith(sent)
+
+
+@pytest.mark.spec("CNV-12")
+def test_the_command_tell_keeps_a_tail_already_at_a_line_start_whole(measured_model, fake_ollama):
+    tail = "\n".join(f"line {number:05d}" for number in range(CHAT_COMMAND_OUTPUT_READ_CHARS))
+    tail = tail[:CHAT_COMMAND_OUTPUT_READ_CHARS]
+    assert told_output(fake_ollama, "head one\nhead two\n" + tail) == tail
+
+
+@pytest.mark.spec("CNV-12")
+def test_the_command_tell_cuts_a_one_line_output_at_a_word_start(measured_model, fake_ollama):
+    words = [f"w{number:05d}" for number in range(CHAT_COMMAND_OUTPUT_READ_CHARS)]
+    output = "x" + " ".join(words)
+    sent = told_output(fake_ollama, output)
+    assert len(sent) <= CHAT_COMMAND_OUTPUT_READ_CHARS and output.endswith(sent)
+    assert sent.split(" ", 1)[0] in words and output[-len(sent) - 1] == " "
+
+
+@pytest.mark.spec("CNV-12")
+def test_the_command_tell_sends_a_short_output_whole(measured_model, fake_ollama):
+    output = "first line\nsecond line\nthird line"
+    assert told_output(fake_ollama, output) == output
 
 
 @pytest.mark.spec("CNV-12")
@@ -1701,6 +1740,40 @@ def test_a_routed_model_line_is_proposed_in_plain_words_with_yes_and_no(proposin
     assert channel.log[-1][0] == "yes_no" and desk.ran == []
 
 
+def proposal_for(desk, monkeypatch, line):
+    desk, channel, _ = desk
+    routing_to(desk, monkeypatch, line)
+    say(desk, channel, "do the thing")
+    return channel.texts()[-1]
+
+
+@pytest.mark.spec("RTE-6", "SKL-1")
+@pytest.mark.parametrize(
+    ("purpose", "line", "shown"),
+    [
+        (
+            "make a thumbnail",
+            "/skill mgen a.png 64x64",
+            "I think you mean mgen: make a thumbnail (a.png 64x64). Shall I?",
+        ),
+        ("", "/skill mgen a.png", "I think you mean mgen (a.png). Shall I?"),
+    ],
+)
+def test_a_routed_use_of_a_stored_skill_is_proposed_with_its_purpose_if_any(
+    desk, monkeypatch, purpose, line, shown
+):
+    Skills.put(made_skill("mgen", purpose=purpose))
+    assert proposal_for(desk, monkeypatch, line) == shown
+
+
+@pytest.mark.spec("RTE-6")
+def test_a_routed_skill_learn_keeps_the_skill_command_wording(desk, monkeypatch):
+    Skills.put(made_skill("mgen"))
+    proposal = proposal_for(desk, monkeypatch, "/skill learn mgen make thumbs")
+    what = desk_module.BY_NAME["skill"].what
+    assert proposal == f"I think you mean skill: {what} (learn mgen make thumbs). Shall I?"
+
+
 @pytest.mark.spec("RTE-6", "RTE-7")
 def test_a_yes_to_a_routed_proposal_runs_it_and_adds_a_model_candidate(proposing):
     desk, channel = proposing
@@ -2505,11 +2578,16 @@ def test_the_chat_index_names_each_chat_command_once_grouped_as_in_help_with_wha
         for command in COMMANDS
         if command.group == group and command.name in chat_names
     ]
-    assert all(re.fullmatch(r"[A-Z][\w ]*:|/\S+ — .+", line) for line in index.splitlines())
+    lines = index.splitlines()
+    assert all(re.fullmatch(r"[A-Z][\w ]*:|/\S+ — .+", line) for line in lines[:-1])
     assert "/clear" in index and not set(named) - set(chat_names)
     assert (
         "/skill — learn a shell command, alias, script or program as a skill, and list or forget the skills"
-        in index.splitlines()
+        in lines
+    )
+    assert "/learn — learn a language or a domain" in lines
+    assert lines[-1] == (
+        "/skill learn NAME PURPOSE — learn a tool on this computer that is not a skill below, to use it"
     )
 
 
@@ -2735,6 +2813,135 @@ def test_a_message_routed_to_instruct_runs_it_with_the_message_without_a_fill_ca
 
 
 @pytest.mark.spec("CNV-18")
+def test_a_message_routed_to_skill_and_instruct_fills_only_skill_and_holds_the_use(
+    measured_model, fake_ollama
+):
+    fake_ollama.reply("/skill\n/instruct").reply('/skill learn mgen "generate an image from text"')
+    talk, channel, message = Talk("task"), Recorder(), Message("1", "learn mgen and draw a shark")
+    reply = talk.reply(channel, message)
+    assert reply == '/skill learn mgen "generate an image from text"'
+    assert system_of(fake_ollama.calls[-1]).startswith(
+        desk_module.Prompts.CHAT_FILL_SYSTEM.format(commands=desk_module.command_details(["skill"]), state="")
+    )
+    assert talk.held_use("mgen") == (channel, message)
+    assert talk.held_use("mgen") is None
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_skill_and_instruct_route_whose_fill_has_no_skill_line_runs_instruct(measured_model, fake_ollama):
+    fake_ollama.reply("/skill\n/instruct").reply("I cannot tell")
+    talk = Talk("task")
+    reply = talk.reply(Recorder(), Message("1", "draw a shark"))
+    assert reply == "/instruct draw a shark"
+    assert talk.held_uses == {}
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_skill_and_instruct_route_filled_with_a_known_skill_holds_nothing(measured_model, fake_ollama):
+    Skills.put(made_skill("mgen"))
+    fake_ollama.reply("/skill\n/instruct").reply("/skill mgen a shark")
+    talk = Talk("task")
+    assert (
+        talk.reply(Recorder(), Message("1", "draw a shark with mgen")) == "/instruct draw a shark with mgen"
+    )
+    assert talk.held_uses == {}
+
+
+class EndedJob:
+    pid, stdout = os.getpid(), []
+
+    def poll(self):
+        return 0
+
+    def wait(self, timeout=None):
+        return 0
+
+
+HELD_USE = "learn mgen and draw a shark"
+
+
+def holding_use(desk, channel):
+    desk.talk.held_uses["mgen"] = (channel, Message("1", HELD_USE, "you"))
+
+
+def learn_ended(desk, channel, monkeypatch, arguments):
+    holding_use(desk, channel)
+    job = EndedJob()
+    monkeypatch.setattr(desk, "spawn", lambda arguments: job)
+    monkeypatch.setattr(desk, "follow", lambda process, reporter, task: None)
+    desk.start_task(everyone([channel]), arguments, Path.cwd(), " ".join(arguments))
+    desk.ended(job, desk.reporter, desk.task)
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_learn_that_stores_the_skill_fills_the_held_use_against_it(
+    desk, measured_model, fake_ollama, monkeypatch
+):
+    desk, channel, _ = desk
+    Skills.put(made_skill("mgen"))
+    fake_ollama.reply('/skill learn mgen "again"\n/skill mgen a shark')
+    learn_ended(desk, channel, monkeypatch, ["skill", "learn", "mgen", "generate an image"])
+    wait_until(lambda: any("Shall I?" in text for text in channel.texts()))
+    [proposal] = [text for text in channel.texts() if "Shall I?" in text]
+    assert "mean mgen:" in proposal and "(a shark)" in proposal and "again" not in proposal
+    assert desk.talk.held_uses == {}
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_learn_whose_held_use_fills_no_skill_line_runs_instruct(
+    desk, measured_model, fake_ollama, monkeypatch
+):
+    desk, channel, _ = desk
+    Skills.put(made_skill("mgen"))
+    fake_ollama.reply("I cannot tell")
+    lines = []
+    monkeypatch.setattr(desk, "replied", lambda channel, message, line: lines.append(line))
+    learn_ended(desk, channel, monkeypatch, ["skill", "learn", "mgen", "generate an image"])
+    wait_until(lambda: lines)
+    assert lines == [f"/instruct {HELD_USE}"]
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_learn_that_stores_no_skill_drops_the_held_use_saying_not_done(
+    desk, measured_model, fake_ollama, monkeypatch
+):
+    desk, channel, _ = desk
+    learn_ended(desk, channel, monkeypatch, ["skill", "learn", "mgen", "generate an image"])
+    assert f"⚠️ **Not done:** {HELD_USE}" in channel.texts()
+    assert desk.talk.held_uses == {} and fake_ollama.calls == []
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_job_other_than_that_learn_leaves_the_held_use(desk, monkeypatch):
+    desk, channel, _ = desk
+    learn_ended(desk, channel, monkeypatch, ["skill", "learn", "other", "something"])
+    assert "mgen" in desk.talk.held_uses
+    assert not any("Not done" in text for text in channel.texts())
+
+
+@pytest.mark.spec("CNV-18")
+def test_cancelling_a_proposed_learn_drops_its_held_use_saying_not_done(desk, monkeypatch):
+    desk, channel, _ = desk
+    holding_use(desk, channel)
+    routing_to(desk, monkeypatch, '/skill learn mgen "generate an image"')
+    say(desk, channel, HELD_USE)
+    say(desk, channel, "/cancel")
+    assert f"⚠️ **Not done:** {HELD_USE}" in channel.texts()
+    assert desk.talk.held_uses == {} and desk.ran == []
+
+
+@pytest.mark.spec("CNV-18")
+def test_amending_a_proposed_learn_drops_its_held_use_quietly(desk, monkeypatch):
+    desk, channel, _ = desk
+    holding_use(desk, channel)
+    routing_to(desk, monkeypatch, '/skill learn mgen "generate an image"')
+    say(desk, channel, HELD_USE)
+    desk.questions.waiting(channel, "1").amends("call it mgen2")
+    assert desk.talk.held_uses == {}
+    assert not any("Not done" in text for text in channel.texts())
+
+
+@pytest.mark.spec("CNV-18")
 @pytest.mark.parametrize("line", ["Here is the command:", "free -h", "ls ~/Downloads"])
 def test_a_fill_line_that_is_no_routed_slash_line_is_dropped(measured_model, fake_ollama, line):
     fake_ollama.reply("/system").reply(f"{line}\n/system ram")
@@ -2767,7 +2974,11 @@ def test_the_chat_index_lists_each_learned_skill_only_when_there_are_some():
     Skills.put(made_skill("thumbs"))
     Skills.put(made_skill("count", purpose="count lines"))
     index = desk_module.chat_index().splitlines()
-    assert index[-2:] == ["/skill thumbs — make a thumbnail", "/skill count — count lines"]
+    assert index[-3:] == [
+        "/skill learn NAME PURPOSE — learn a tool on this computer that is not a skill below, to use it",
+        "/skill thumbs — make a thumbnail",
+        "/skill count — count lines",
+    ]
 
 
 @pytest.mark.spec("CNV-18")
@@ -2970,8 +3181,10 @@ def routed_instruction(instruction_desk):
 @pytest.mark.spec("CNV-18")
 def test_a_cancel_of_a_routed_instructions_first_proposal_leaves_it_and_says_nothing_more(routed_instruction):
     desk, channel, _ = routed_instruction
+    line = desk.questions.waiting(channel, "1").held["line"]
     desk.handle(channel, Message("1", "/cancel"))
     assert "1" not in desk.inside
+    assert any(text.startswith(f"🚫 _Not run:_ `{line}`") for text in channel.texts())
     assert "🛠 **Left #1 list the big files**" in channel.texts()
     assert not [reply for reply in channel.texts() if reply.startswith("words:")]
 
@@ -3023,35 +3236,106 @@ def chatted_at_desk(instruction_desk, monkeypatch):
     return said
 
 
+def follows_up_with(monkeypatch, word):
+    read = []
+
+    def follow_up(shell, channel, chat, proposed, text):
+        read.append((proposed["line"], text))
+        return word
+
+    monkeypatch.setattr(Shell, "follow_up", follow_up)
+    return read
+
+
 @pytest.mark.spec("CNV-18", "INS-2")
-def test_a_plain_message_at_a_routed_instructions_first_proposal_leaves_it(
-    routed_instruction, chatted_at_desk
+def test_a_plain_message_at_a_routed_instructions_first_proposal_leaves_it_quietly(
+    routed_instruction, chatted_at_desk, monkeypatch
 ):
     desk, channel, _ = routed_instruction
-    line = desk.questions.waiting(channel, "1").held["line"]
+    follows_up_with(monkeypatch, "new")
     desk.handle(channel, Message("1", "what is the weather"))
     assert "1" not in desk.inside
-    assert any(text.startswith(f"🚫 _Not run:_ `{line}`") for text in channel.texts())
+    assert not [text for text in channel.texts() if "Not run" in text]
     assert "🛠 **Left #1 list the big files**" in channel.texts()
 
 
 @pytest.mark.spec("CNV-18")
 def test_a_plain_message_leaving_a_routed_instruction_is_answered_as_chat(
-    routed_instruction, chatted_at_desk
+    routed_instruction, chatted_at_desk, monkeypatch
 ):
     desk, channel, _ = routed_instruction
+    follows_up_with(monkeypatch, "new")
     desk.handle(channel, Message("1", "what is the weather"))
     assert chatted_at_desk == ["what is the weather"]
     assert not desk.questions.waiting(channel, "1")
 
 
 @pytest.mark.spec("CNV-18", "INS-2")
-def test_a_plain_message_at_a_typed_instructions_first_proposal_is_an_amend(instructed, chatted_at_desk):
+@pytest.mark.parametrize(
+    ("word", "text", "turn"),
+    [("amend", "only the big ones", "amend"), ("new", "now count the logs", "request")],
+)
+def test_a_plain_message_at_a_typed_instructions_first_proposal_is_its_amend_or_next_request(
+    instructed, chatted_at_desk, monkeypatch, word, text, turn
+):
     desk, channel, proposed = instructed
-    desk.handle(channel, Message("1", "only the big ones"))
+    follows_up_with(monkeypatch, word)
+    desk.handle(channel, Message("1", text))
     assert isinstance(desk.inside["1"], InsideInstruction)
     assert chatted_at_desk == []
-    assert len(proposed) == 2
+    assert proposed[-1][1] == ["request", "proposal", turn]
+
+
+@pytest.mark.spec("INS-2")
+def test_a_plain_message_at_an_instructions_proposal_is_read_with_its_line(instructed, monkeypatch):
+    desk, channel, _ = instructed
+    read = follows_up_with(monkeypatch, "amend")
+    line = desk.questions.waiting(channel, "1").held["line"]
+    desk.handle(channel, Message("1", "only the big ones"))
+    assert read == [(line, "only the big ones")]
+
+
+@pytest.mark.spec("INS-2", "CNV-10")
+@pytest.mark.parametrize("text", ["/cancel", "no"])
+def test_a_command_or_a_word_answer_at_an_instructions_proposal_is_not_read_as_a_follow_up(
+    instructed, monkeypatch, text
+):
+    desk, channel, _ = instructed
+    read = follows_up_with(monkeypatch, "amend")
+    desk.handle(channel, Message("1", text))
+    assert read == []
+
+
+@pytest.mark.spec("INS-2")
+def test_a_message_read_as_yes_confirms_an_instructions_proposal(instructed, monkeypatch):
+    desk, channel, proposed = instructed
+    follows_up_with(monkeypatch, "yes")
+    desk.handle(channel, Message("1", "sounds right, go on"))
+    wait_until(lambda: channel.texts()[-1].startswith("▶️ **Running** `echo 1` …"))
+    assert len(proposed) == 1
+
+
+@pytest.mark.spec("INS-2")
+def test_a_message_read_as_no_cancels_an_instructions_proposal(instructed, chatted_at_desk, monkeypatch):
+    desk, channel, proposed = instructed
+    follows_up_with(monkeypatch, "no")
+    desk.handle(channel, Message("1", "hold on, not that"))
+    assert any("🚫 _Not run" in text for text in channel.texts())
+    assert len(proposed) == 1 and isinstance(desk.inside["1"], InsideInstruction)
+    assert desk.questions.by_chat == {} and chatted_at_desk == []
+
+
+@pytest.mark.spec("INS-2", "CNV-18")
+def test_a_message_read_as_amend_at_a_routed_instructions_first_proposal_proposes_again_inside(
+    routed_instruction, chatted_at_desk, monkeypatch
+):
+    desk, channel, proposed = routed_instruction
+    follows_up_with(monkeypatch, "amend")
+    desk.handle(channel, Message("1", "only the big ones"))
+    assert isinstance(desk.inside["1"], InsideInstruction)
+    assert chatted_at_desk == [] and "🛠 **Left #1 list the big files**" not in channel.texts()
+    assert proposed[-1][1] == ["request", "proposal", "amend"]
+    assert desk.questions.waiting(channel, "1").held["line"] == "echo 3"
 
 
 def route_an_instruction(instruction_desk, route):
@@ -3097,18 +3381,31 @@ def test_a_confirm_of_a_routed_instructions_first_proposal_is_a_quiet_yes(
 
 @pytest.mark.spec("RTE-7", "CNV-18")
 def test_a_plain_message_at_a_routed_instructions_first_proposal_retires_the_candidate(
-    instruction_desk, candidate_instruction, chatted_at_desk
+    instruction_desk, candidate_instruction, chatted_at_desk, monkeypatch
 ):
     desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
+    follows_up_with(monkeypatch, "new")
     desk.handle(channel, Message("1", "what is the weather"))
     (route,) = model_routes()
     assert (route["status"], route["retired"]) == ("retired", "no")
+
+
+@pytest.mark.spec("RTE-7", "CNV-18", "INS-2")
+def test_an_amend_at_a_routed_instructions_first_proposal_retires_no_candidate(
+    instruction_desk, candidate_instruction, chatted_at_desk, monkeypatch
+):
+    desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
+    follows_up_with(monkeypatch, "amend")
+    desk.handle(channel, Message("1", "only the big ones"))
+    (route,) = model_routes()
+    assert route["status"] != "retired"
 
 
 @pytest.fixture
 def instruction_desk(desk, monkeypatch):
     desk, channel, _ = desk
     proposed = []
+    monkeypatch.setattr(Shell, "follow_up", lambda *args: "amend")
 
     def propose(shell, channel, message, state, tokens, thread):
         line = f"echo {len(thread)}"
@@ -3702,6 +3999,16 @@ def test_undo_previews_the_backups_marking_overwritten_ones_and_the_undo_line_th
     assert "`rm made`" in preview and "/confirm" in preview
     assert not restored and not started
     assert desk.questions.waiting(channel, "1").held["line"] == "rm made"
+
+
+@pytest.mark.spec("INS-7", "INS-2")
+def test_a_plain_message_at_an_undo_preview_is_not_read_as_a_follow_up(undoing, tmp_path, monkeypatch):
+    (desk, channel, _), restored, started = undoing
+    read = follows_up_with(monkeypatch, "yes")
+    undoable_run(tmp_path, "run", "touch made", "rm made")
+    desk.answer(Message("1", "/undo"), channel)
+    desk.handle(channel, Message("1", "sure, do that"))
+    assert read == [] and not restored and not started
 
 
 @pytest.mark.spec("INS-7")

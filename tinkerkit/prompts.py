@@ -1186,7 +1186,9 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         "logs, caches or downloads; "
         "a question about what is on this computer is `/instruct`, and so is a problem stated with no "
         "request (`/instruct` for `my downloads folder is a mess`) and a message unsure between running "
-        "something and answering. `none` is only for wanting words alone, such as knowledge (`none` for "
+        "something and answering. A wish to learn a program on this computer and use it is `/skill` then "
+        "`/instruct` (`/skill` then `/instruct` for `learn mgen on this computer and make an image with it`); "
+        "`/learn` studies a topic, never a tool on this computer. `none` is only for wanting words alone, such as knowledge (`none` for "
         "`what is a black hole?`, never `/knowledge`, which browses what Tinker learned) or how to do "
         "something away from this computer (`none` for `how do I fold a fitted sheet?`). "
         "Reply with only the command names, one per line, and nothing else, where only RAM means "
@@ -1446,4 +1448,12 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
 
     COMMAND_TELL_SELF = (
         ' This output is about you, Tinker: speak of yourself as "I", never "you" or "your data".'
+    )
+
+    FOLLOW_UP_SYSTEM = (
+        "This command line waits for the person to let it run: `{line}`, which {does}. Read their next "
+        'message and reply with ONLY one word: `yes` when it lets the line run ("go", "looks good"); `no` '
+        'when it says not to run it and asks nothing else ("stop", "leave it"); `amend` when it changes '
+        'or corrects this line or what it does ("only the pdfs", "in the other folder"); `new` when it '
+        "asks for something else, or talks about anything but this line."
     )

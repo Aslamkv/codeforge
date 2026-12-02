@@ -81,6 +81,21 @@ def test_an_amended_stretch_is_the_corrected_request():
     assert instructions.corrected_request(thread) == "the logs too\nonly old ones"
 
 
+@pytest.mark.spec("INS-8", "INS-2")
+def test_a_new_request_starts_the_corrected_requests_stretch():
+    thread = [
+        {"said": "request", "text": "tidy up"},
+        {"said": "proposal", "text": "rm -r tmp"},
+        {"said": "amend", "text": "only tmp files"},
+        {"said": "proposal", "text": "rm tmp/*"},
+        {"said": "request", "text": "count the logs"},
+        {"said": "proposal", "text": "ls logs"},
+        {"said": "amend", "text": "with wc"},
+        {"said": "proposal", "text": "ls logs | wc -l"},
+    ]
+    assert instructions.corrected_request(thread) == "count the logs\nwith wc"
+
+
 @pytest.mark.spec("INS-8")
 def test_a_stretch_with_one_proposal_has_no_corrected_request():
     thread = [{"said": "request", "text": "tidy up"}, {"said": "proposal", "text": "rm -r tmp"}]

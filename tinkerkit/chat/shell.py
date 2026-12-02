@@ -14,13 +14,18 @@ lazy from ..model.models import Models, OllamaError
 lazy from ..model.thinking import RequestReview
 lazy from ..prompts import Part, Prompts, Reply
 lazy from ..ranking import Embeddings, Retriever
+lazy from ..skills import SkillLearner
 lazy from ..text import field
 
 COMMAND_NAMING_MAX_TOKENS = 300
+FOLLOW_UP_TOKENS = 10
+FOLLOW_UP_WORDS = frozenset(["amend", "new", "yes", "no"])
 CHAT_COMMAND_TIMEOUT = 120
 CHAT_COMMAND_OUTPUT_SHOWN_CHARS = 3000
 CANT_BE_UNDONE = "can't be undone"
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
+WORD = re.compile(r"[\w.+-]+")
+SYSTEM_FOLDERS = frozenset(["/bin", "/sbin", "/usr/bin", "/usr/sbin"])
 SHELL_BUILTINS_AND_KEYWORDS = frozenset(
     "cd export source . alias unset set eval exec echo printf test [ [[ if for while until case function"
     " { ( ! time true false pwd read type command builtin trap wait kill ulimit umask pushd popd history"
@@ -37,8 +42,8 @@ ShellRun = namedtuple("ShellRun", "code output")
 
 Question = namedtuple(
     "Question",
-    "runs cancels held wanted naming amends leaves",
-    defaults=(None, lambda: None, None, None, False, None, False),
+    "runs cancels held wanted naming amends leaves follows",
+    defaults=(None, lambda: None, None, None, False, None, False, None),
 )
 
 
@@ -69,8 +74,9 @@ class Checked:
     FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
     READ_ONLY_COMMANDS = frozenset(
         "ls du df stat wc cat head tail file sort uniq grep pwd find echo which date whoami uname tree"
-        " basename dirname realpath readlink id".split()
+        " basename dirname realpath readlink id true".split()
     )
+    READ_ONLY_FIRST_ARGUMENTS = {"command": {"-v", "-V"}}
     WRITING_OPTIONS = {
         "find": re.compile(r"-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)"),
         "sort": re.compile(r"-[^-]*o.*|--output.*|--compress-program.*"),
@@ -93,9 +99,11 @@ class Checked:
             return RootLine(line)
         if any(cls.is_undone(words, Path(folder)) for words in commands):
             return UndoneLine(line)
-        if cls.read_only(line) and cls.shaped_like(line, Path(folder), known):
+        if not cls.read_only(line):
+            return PlainLine(line)
+        if cls.shaped_like(line, Path(folder), known):
             return AtOnceLine(line)
-        return PlainLine(line)
+        return ReadOnlyLine(line)
 
     @classmethod
     def shaped_like(cls, line, folder, known):
@@ -129,11 +137,17 @@ class Checked:
         verb = Path(words[0]).name
         writing = cls.WRITING_OPTIONS.get(verb)
         return (
-            verb in cls.READ_ONLY_COMMANDS
+            cls.reads_by_name(verb, words[1:])
             and not cls.redirects(words)
             and not (writing and any(writing.fullmatch(word) for word in words[1:]))
             and not (verb == "uniq" and cls.names_uniq_output(words[1:]))
         )
+
+    @classmethod
+    def reads_by_name(cls, verb, arguments):
+        if verb in cls.READ_ONLY_FIRST_ARGUMENTS:
+            return bool(arguments) and arguments[0] in cls.READ_ONLY_FIRST_ARGUMENTS[verb]
+        return verb in cls.READ_ONLY_COMMANDS
 
     @classmethod
     def redirects(cls, words):
@@ -221,13 +235,26 @@ class PlainLine(Checked):
 
     def offered(self, shell, channel, chat, proposed):
         shell.wait_for_confirm(channel, chat, proposed)
-        return shell.proposal(proposed)
+        return shell.proposal(proposed, self.undo_line(proposed))
 
     def undo(self, undo):
         return undo
 
+    @staticmethod
+    def undo_line(proposed):
+        return f"{undo_shown(proposed)}\n"
 
-class AtOnceLine(PlainLine):
+
+class ReadOnlyLine(PlainLine):
+    def undo(self, undo):
+        return ""
+
+    @staticmethod
+    def undo_line(proposed):
+        return ""
+
+
+class AtOnceLine(ReadOnlyLine):
     def offered(self, shell, channel, chat, proposed):
         proposed["at_once"] = True
         shell.start_at_once(channel, chat, proposed)
@@ -296,7 +323,10 @@ class Shell:
                 self.talk.ask(
                     channel,
                     message.chat,
-                    [{"role": "system", "content": system}, {"role": "user", "content": thread_text(thread)}],
+                    [
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": thread_text(probed(thread, recalled))},
+                    ],
                     COMMAND_NAMING_MAX_TOKENS,
                     level,
                 )
@@ -334,7 +364,17 @@ class Shell:
             runs=lambda: self.run(channel, chat, proposed),
             cancels=lambda: self.drop(channel, chat, proposed),
             held=proposed,
+            follows=lambda text: self.follow_up(channel, chat, proposed, text),
         )
+
+    def follow_up(self, channel, chat, proposed, text):
+        system = Prompts.FOLLOW_UP_SYSTEM.format(line=proposed["line"], does=proposed["does"])
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
+        try:
+            reply = self.talk.ask(channel, chat, messages, FOLLOW_UP_TOKENS, "off", 0)
+        except OllamaError:
+            return "new"
+        return follow_up_word(reply)
 
     def start_at_once(self, channel, chat, proposed):
         self.questions.answered(channel, chat)
@@ -344,12 +384,12 @@ class Shell:
     def running(proposed):
         return md(t"▶️ **Running:**\n{proposed['line']:block}")
 
-    def proposal(self, proposed):
+    def proposal(self, proposed, undo_line):
         touches = ", ".join(md(t"{path:code}") for path in proposed["touches"]) or "nothing"
         return md(
             t"🖥 **I think you meant to do it like this:**\n{proposed['line']:block}\n**Am I right?**\n"
             t"{proposed['does']}\n"
-            t"**Touches:** {touches:md}\n{undo_shown(proposed):md}\n"
+            t"**Touches:** {touches:md}\n{undo_line:md}"
             t"👉 `/confirm` to run it · anything else cancels it"
         )
 
@@ -439,6 +479,30 @@ def thread_text(thread):
     return "\n\n".join(f"{turn['said']}: {turn['text'][:EPISODE_FOUND_CHARS]}" for turn in thread)
 
 
+def probed(thread, recalled):
+    if any(turn["said"] == "proposal" for turn in thread):
+        return thread
+    return [*probe_turns(thread[0]["text"], recalled), *thread]
+
+
+def probe_turns(request, recalled):
+    used = {word for item in recalled if item.get("kind") == "tool" for word in WORD.findall(item["text"])}
+    names = dict.fromkeys(word for word in WORD.findall(request) if word not in used and is_own_program(word))
+    return [{"said": "probe", "text": text} for text in map(probe_text, names) if text]
+
+
+def is_own_program(word):
+    found = shutil.which(word)
+    return found is not None and str(Path(found).parent) not in SYSTEM_FOLDERS
+
+
+def probe_text(name):
+    try:
+        return SkillLearner.found(SkillLearner.probe(name))
+    except SystemExit:
+        return ""
+
+
 def touched_paths(data):
     touches = data.get("touches")
     return [str(path) for path in touches] if isinstance(touches, list) else []
@@ -505,6 +569,11 @@ def json_answer(text):
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
+
+
+def follow_up_word(reply):
+    word = (reply or "").strip().strip("`'\".,;:!?*() \n").lower()
+    return word if word in FOLLOW_UP_WORDS else "new"
 
 
 def text_of(output):

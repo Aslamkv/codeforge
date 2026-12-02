@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import quick_model_replying
+from conftest import made_program, quick_model_replying
 
 from tinkerkit import skills
 from tinkerkit.build.project import TrackedWork
@@ -86,24 +86,6 @@ def test_skill_folder_is_new_and_empty_each_run(tinker_home):
     assert not any(first.iterdir())
     assert first.parent == second.parent == tinker_home / "skills"
     assert "/" not in first.name and " " not in first.name
-
-
-@pytest.fixture
-def shell_world(tmp_path, monkeypatch):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
-    monkeypatch.setenv("SHELL", "/bin/zsh")
-    monkeypatch.setenv("ZDOTDIR", str(tmp_path))
-    (tmp_path / ".zshrc").write_text("alias thumbs='shrink -q'\n")
-    return bin_dir
-
-
-def made_program(bin_dir, name, script):
-    program = bin_dir / name
-    program.write_text(f"#!/bin/sh\n{script}\n")
-    program.chmod(0o755)
-    return program
 
 
 @pytest.mark.spec("SKL-2")

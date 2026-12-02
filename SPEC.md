@@ -521,10 +521,18 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   `EPISODE_FOUND_CHARS`) with the recalled `tool` memories (**REM-6**), and reads the JSON `{line, does, touches,
   undo}`, `undo` being the line that reverses it or `can't be undone`; a missing `undo` is no undo line, shown as
   putting back the backups of what it touches (nothing to undo when it touches nothing), never as ⚠️ "can't be
-  undone", which only the model's own `can't be undone` or **INS-3** gives. All four are shown, the line as a guess
+  undone", which only the model's own `can't be undone` or **INS-3** gives. Before the first proposal, each word of
+  the request that is a program on `PATH` outside the system's own folders (`/bin`, `/sbin`, `/usr/bin`,
+  `/usr/sbin`) and that no recalled `tool` memory's line uses is looked up as **SKL-2** probes it (`which`, then
+  its `--help`, else `-h`), and what that finds is a turn of the thread before the request. All four are shown,
+  but a read-only line (**INS-3**) shows no undo, the line as a guess
   ("I think you meant to do it like this:", the line in a code block, "Am I right?") above the rest, and the line
-  waits for `/confirm` (**CNV-10**) unless it runs at once (**INS-9**). A message sent while a line waits, other than a yes or no in words (**CNV-10**), cancels it quietly and is the amend, but for the first proposal of a routed
-  `/instruct`, which a plain message leaves (**CNV-18**). A reply that
+  waits for `/confirm` (**CNV-10**) unless it runs at once (**INS-9**). A message sent while a line waits, other than
+  a yes or no in words (**CNV-10**), is read by one call (`FOLLOW_UP_SYSTEM`, think `off`, temperature 0) as
+  `amend`, `new`, `yes` or `no`, a reply that cannot be read being `new`: `yes` and `no` answer it as `/confirm` and
+  `/cancel` do; `amend` cancels it quietly and proposes again in the same thread, the message being the amend turn
+  (`amend: MESSAGE`); `new` cancels it quietly and is the thread's next request, but for the first proposal of a
+  routed `/instruct`, which `new` leaves (**CNV-18**). A reply that
   cannot be read (**PRM-2**) gives no line and says the model's answer could not be read, never that no command
   was found. An empty or multi-line line gives no line and says so, as does a line whose first word is no command (not
   found on `PATH`, not a shell builtin or keyword), such as the model's prose. The prompt always asks for a line:
@@ -538,7 +546,8 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   them) overrides the model's undo: the line is shown with ⚠️ "can't be undone" and still runs on `/confirm`. A
   read-only line has every command (each part between `|`, `&&`, `||` and `;`) in
   `READ_ONLY_COMMANDS` (`ls`, `du`, `df`, `stat`, `wc`, `cat`, `head`, `tail`, `file`, `sort`, `uniq`, `grep`,
-  `pwd`, `find` without `-delete`, `-exec`, `-execdir`, `-ok` or `-fprint`, and the like), no redirection and no
+  `pwd`, `command -v`, `true`, `find` without `-delete`, `-exec`, `-execdir`, `-ok` or `-fprint`, and the like; a
+  program's own `--help` is not one, the program being unknown), no redirection and no
   command substitution. A redirection onto `/dev/null` or onto another output (`2>&1`) writes nothing: it is
   neither a redirection here nor `>` onto an existing file. The prompt prefers `trash`, `mv -n`, `cp -n` and `>>`, and forbids root.
 - **INS-4** `/confirm` starts the line (`Run.start`) in run folder `instruction/N/R/` (a Home method, **ARCH-4**):
@@ -1281,8 +1290,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
   takes it as its words. Neither a dream nor any job cancels or answers a
   waiting question: it waits however long the person takes. Any other message
   cancels it and says so at once, before that message is answered; a question with nothing to say on a cancel
-  (words a command needs) is dropped quietly, and so is a proposal a message inside its instruction cancels, that
-  message being the amend (**INS-2**). The plan that waits is not such a question: every chat and
+  (words a command needs) is dropped quietly. An instruction's proposal is the exception: any other message is
+  first read as a follow-up (**INS-2**), which confirms, cancels, amends or leaves it. The plan that waits is not such a question: every chat and
   the terminal share it and can answer it, though only its asker sees it; the others see the status that says it waits.
   `decide` builds or changes the plan that waits. For a new project, its first `confirm` asks for the folder's name.
 - **CNV-11** A command that needs words, sent alone (as a chat app's menu sends it: `/fix`), asks for them (`ask_for`:
@@ -1297,7 +1306,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
 - **CNV-12** A glance (a command of kind `glance`, **CMD-1**) is answered with `glance`: the person's message goes at
   once, the answer in `GLANCE_KEPT_SECONDS`. A glance asked for in words (**CNV-18**) is answered in words instead: its
   output is turned into a short answer to what was asked, written in the channel's style (**CNV-18**); that call gets
-  the command's `what` (**CMD-1**) with the output, keeps the output's numbers as written, and for a view of Tinker itself (`dream self`, **REF-7**) it
+  the command's `what` (**CMD-1**) with the output (its last `CHAT_COMMAND_OUTPUT_READ_CHARS`, cut back to a line
+  start, never mid-word), keeps the output's numbers as written, and for a view of Tinker itself (`dream self`, **REF-7**) it
   writes as Tinker speaking of itself (`I`, never `you` or `your data`). `history [PAGE | #N]` lists the things shown by page
   ([State](#state)), with what was asked for each, or shows thing N again. `clear chat` (or `clear` alone) clears only where
   it was sent: from a chat it takes every message out of that chat but the status, leaving the other chats and the
@@ -1335,19 +1345,24 @@ The terminal and the chats are one conversation: the same commands, the same ans
   made. Only on a miss, or when they are unsure, a route call (`CHAT_ROUTE_SYSTEM`, think `off`, temperature 0, a
   short reply; its examples include the seed routes, `ROUTE_SEEDS`, and some `none` ones) gets only the message and
   the index, never the thread: the commands a chat offers, grouped as in `help`, each with what it is for, from its `what`
-  (`/skill — learn a shell command, alias, script or program as a skill, and list or forget the skills`), and the skills, one line
+  (`/skill — learn a shell command, alias, script or program as a skill, and list or forget the skills`; `/learn —
+  learn a language or a domain`), then `/skill learn NAME PURPOSE — learn a tool on this computer that is not a
+  skill below, to use it`, and the skills, one line
   each (`/skill NAME — purpose`, **SKL-1**), only when there are some. It replies with only the command names,
   one per line, where only RAM means `/system ram`, or `none`; asked how to use one of Tinker's commands is `/help`
   (`/help` for `how do I learn a skill?`), asked to do something on this computer that no command does, or how to
   do it there (look at, list, measure, change, delete or run something in its files, folders or terminal), is
   `/instruct`, since Tinker's commands that delete touch only its own records, never the person's files such as
-  logs, caches or downloads, and so is a message unsure between running something and answering; only a wish for words alone
+  logs, caches or downloads, and so is a message unsure between running something and answering; a wish to learn a
+  program on this computer and use it is `/skill` then `/instruct` (`/learn` studies a topic, never a tool on this
+  computer); only a wish for words alone
   (knowledge, such as `what is a black hole?`, never `/knowledge`, which browses what Tinker learned; how to do
   something away from this computer) is `none`. A routed `/instruct MESSAGE` enters the
   instruction like a typed one, and its proposal is the guess (**INS-2**): a `/cancel` of that first proposal
   shows `🚫 Not run` and leaves the instruction, and nothing more is said about the message: no answer in
-  words follows. A plain message (not a yes or no in words, **CNV-10**) while that first proposal waits drops it, leaves the instruction, is a no for
-  the route (**RTE-7**), and is then taken as a new chat message. A line names the command (or
+  words follows. A message read as `new` (**INS-2**) while that first proposal waits drops it quietly (no `🚫 Not run`), leaves the
+  instruction, is a no for the route (**RTE-7**), and is then taken as a new chat message; one read as `amend` stays
+  in the instruction and is proposed again, and is no no for the route. A line names the command (or
   skill) its leading words name, with or without `/`; words after the name are ignored (`skill learn mgen` names
   `/skill`, `runs` names `/runs`). A reply with a line that names none is read as `none`. With
   `none`, the answer call (`CHAT_SYSTEM`) holds the style and the live state only when there is some: what
@@ -1360,7 +1375,13 @@ The terminal and the chats are one conversation: the same commands, the same ans
   level (**RVW-3**). When it thinks, its `num_predict` is the reply budget plus a thinking budget; an empty
   answer after a stop at length is asked once more without thinking, and an answer cut off at length is shown
   but kept as no episode (**REM-1**). A named command that takes no
-  words runs at once, and a named `/instruct` runs at once as `/instruct MESSAGE`, the message as sent; otherwise a
+  words runs at once, and a named `/instruct` runs at once as `/instruct MESSAGE`, the message as sent, but when
+  `/skill` is named too: then only `/skill` is filled and its `/skill learn` lines run, and `/instruct MESSAGE`,
+  the use, is held until that learn (a job, **SKL-2**) ends. A learn that stores the skill fills the use against it,
+  keeping only the reply's `/skill NAME …` lines (none left runs `/instruct MESSAGE`); a learn that fails, or whose
+  proposal is cancelled, drops the use, saying the message was not done; a message that amends that proposal
+  (**RTE-6**) drops the use quietly, since the re-route takes the message again and holds the use anew when it
+  again names `/skill` and `/instruct`; otherwise a
   fill call (`CHAT_FILL_SYSTEM`, think `off`, temperature 0) gets the thread and the message, each named
   command's synopses and descriptions, and only the state those commands use: the channels and whether
   Tinker listens on each for `channel`, the model in use for `model`, what runs and waits for the job
@@ -1677,6 +1698,7 @@ What learning a language or a tool must find out, as data, and each slot's passa
 `tinker learn TOPIC` and the recall phase of a run with `--web` learn a language or a tool by its slots
 (`SlotLearner`), from the pages about the version installed that its searches find, through the steps of
 **LRN-7**.
+A program on this computer, to be used, is learned as a skill (`skill learn`, **SKL-2**), never by `learn`.
 A domain is learned like a tool; only `tinker research` researches it (`Researcher`, **KNW-17**). Own-command
 learning and run lessons are apart.
 
@@ -1942,14 +1964,17 @@ model.
 - **RTE-6** A line from the model or a candidate route that is not a glance (**CMD-1**), `none`, `/instruct` or a
   deletion is proposed before it runs, in plain words and never as command syntax: "I think you mean NAME: WHAT
   (VALUES). Shall I?", NAME the command's name without its slash and WHAT its `what` (with no `what`, "I think you
-  mean NAME (VALUES). Shall I?"); a Telegram chat gets buttons ✅ Yes (`/confirm`) and ❌ No
+  mean NAME (VALUES). Shall I?"); a `/skill NAME …` line of a stored skill (**SKL-1**) names the skill, not
+  the `skill` command: "I think you mean NAME: PURPOSE (VALUES). Shall I?", NAME the skill's name and PURPOSE
+  its purpose; a Telegram chat gets buttons ✅ Yes (`/confirm`) and ❌ No
   (`/cancel`). The chat then waits for the answer (`WaitingRoute`). Yes (or a yes in words, **CNV-10**) runs the
   line; no shows `🚫 Not run`; any other plain message is an amend: the model routes again with the original message, the proposal and the amend, and its
   new lines go through this rule again, learned under the original message's pattern; any answer to the amend ends
   it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
   (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
 - **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance or `none` that ran with no
-  correction, an `/instruct` whose first proposal was neither cancelled nor left, **CNV-18**), adds the line as a
+  correction, an `/instruct` whose first proposal was neither cancelled nor left, an amend of it being neither,
+  **CNV-18**), adds the line as a
   candidate (source `model`) when no route gave it, and confirms the candidate that gave it; a reply from memory
   (**REM-12**) is no quiet yes and teaches no route. A no retires the candidate that gave it (a model line keeps
   nothing), and so do an amend, a left routed `/instruct` and a routed line that ran and exited nonzero (no quiet

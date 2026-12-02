@@ -291,9 +291,11 @@ Ask Tinker to do something on this computer, in the conversation or a chat:
 
 `/instruct WHAT` makes instruction #N and goes inside it; the prompt becomes `🛠 #N Title ›`. Asking in plain
 words (`how much space do my photos take?`) goes there too, and so does a message that could be either a
-question or something to run. Each proposal is one command line, shown with what it does, what it touches and
-how to undo it. `/confirm` (the "✅ Run" button on Telegram) or a plain `yes` runs it, `/cancel` or `no`
-drops it; anything else you send changes the request and gets a new proposal. A read-only line shaped like one that worked before (or one of Tinker's
+question or something to run. A program you name that Tinker doesn't know yet is looked up first (its
+`--help`). Each proposal is one command line, shown with what it does, what it touches and how to undo it (a
+line that only looks has nothing to undo). `/confirm` (the "✅ Run" button on Telegram) or a `yes` in words runs
+it, `/cancel` or a `no` drops it; anything else you send either changes the request and gets a new proposal, or
+drops it quietly and is taken as your next request. A read-only line shaped like one that worked before (or one of Tinker's
 starters: free disk space, a folder's size, the biggest files) runs at once. A problem with no clear fix
 (`my downloads folder is a mess`) gets a line that only looks.
 
@@ -566,7 +568,8 @@ terminal, the file is opened) or the text it printed. If the skill and the loade
 memory, the model is unloaded first. Learning a skill and running one are each a [job](#jobs-).
 
 In a chat, say it in your own words: "I have an alias mgen, use it to generate images from now on" learns
-it, and "generate an image of a shark" then runs it.
+it, and "generate an image of a shark" then runs it. "Learn mgen and use it to make a shark" does both: the use
+waits until the skill is learned, and is dropped (saying so) if learning fails.
 
 ## Remember 💭
 

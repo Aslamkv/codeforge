@@ -459,10 +459,14 @@ class RoutedInstructionShell(FirstInstructionShell):
         self.unrouted = unrouted
 
     def confirm_question(self, channel, chat, proposed):
-        return super().confirm_question(channel, chat, proposed)._replace(leaves=True)
+        return super().confirm_question(channel, chat, proposed)._replace(leaves=self.left)
 
     def drop(self, channel, chat, proposed):
         super().drop(channel, chat, proposed)
+        self.unrouted()
+
+    def left(self):
+        self.failed()
         self.unrouted()
 
     def keep_episode(self, *answered):
@@ -474,6 +478,9 @@ def do_nothing():
 
 
 class UndoShell(InstructionShell):
+    def confirm_question(self, channel, chat, proposed):
+        return super().confirm_question(channel, chat, proposed)._replace(follows=None)
+
     def note_proposal(self, proposed):
         if proposed["line"]:
             super().note_proposal(proposed)
@@ -507,7 +514,8 @@ class InsideInstruction(NamedTuple):
     title: str
 
     def answer(self, desk, channel, message):
-        Instructions.said(self.number, "amend", message.text)
+        turn = "request" if isinstance(message, NewRequest) else "amend"
+        Instructions.said(self.number, turn, message.text)
         self.propose(desk, channel, message)
 
     def propose(self, desk, channel, message):
@@ -1238,12 +1246,16 @@ class Desk:
             return message
         words = " ".join(re.sub(r"[^\w\s]|_", "", message.text.lower()).split())
         command = CHAT_CONFIRM if words in CONFIRM_WORDS else CHAT_CANCEL if words in CANCEL_WORDS else None
-        return Message(message.chat, command, message.sender, message.id) if command else message
+        if command:
+            return Message(message.chat, command, message.sender, message.id)
+        if question.follows and not message.text.startswith("/"):
+            return read_as(message, question.follows(message.text))
+        return message
 
     def leave_if_left_by(self, channel, message):
         question = self.questions.waiting(channel, message.chat)
-        if question and question.leaves and not message.text.startswith("/"):
-            self.questions.answered(channel, message.chat).cancels()
+        if question and question.leaves and isinstance(message, NewRequest):
+            self.questions.answered(channel, message.chat).leaves()
 
     def offer_if_entered(self, channel, chat, sent, mode_before):
         mode = self.inside.get(chat)
@@ -1388,13 +1400,15 @@ class Desk:
             message.chat,
             Question(
                 runs=lambda: self.routed_yes(channel, message, line),
-                cancels=lambda: self.routed_no(channel, message.chat, shown, proposal),
-                amends=lambda said: self.routed_amend(channel, message, shown, proposal),
+                cancels=lambda: self.routed_cancelled(channel, message.chat, line, shown, proposal),
+                amends=lambda said: self.routed_amend(channel, message, line, shown, proposal),
             ),
         )
 
-    def routed_amend(self, channel, message, shown, proposal):
+    def routed_amend(self, channel, message, line, shown, proposal):
         self.routed_no(channel, message.chat, shown, proposal)
+        for name in learned_names(line):
+            self.talk.held_use(name)
         self.talk.amend(message.chat, message.text, proposal)
 
     def routed_yes(self, channel, message, line):
@@ -1405,6 +1419,12 @@ class Desk:
         self.feedback.answered(chat, False, datetime.datetime.now())
         self.episodes.fail(chat)
         channel.show(chat, [shown], f"{proposal}\n🚫 _Not run_", done=True, bottom=False)
+
+    def routed_cancelled(self, channel, chat, line, shown, proposal):
+        self.routed_no(channel, chat, shown, proposal)
+        for name in learned_names(line):
+            if held := self.talk.held_use(name):
+                not_done(*held)
 
     def cancel_left_mode(self, channel, said):
         mode_before = self.inside.get(said.chat)
@@ -2175,6 +2195,25 @@ class Desk:
                 plan.get("kind") == "project",
             )
         self.say_status()
+        self.hand_on_held_use(task["arguments"])
+
+    def hand_on_held_use(self, arguments):
+        name = learning_skill(arguments)
+        held = self.talk.held_use(name) if name else None
+        if not held:
+            return
+        channel, message = held
+        if not Skills.get(name):
+            not_done(channel, message)
+            return
+        self.talk.answer(
+            channel,
+            message,
+            self.running_now,
+            ChatState(self),
+            write=self.talk.skill_use(name),
+            on_command=self.unless_mode_changed(channel, message),
+        )
 
     def stop_task(self):
         if not self.busy():
@@ -2322,6 +2361,21 @@ class RoutedMessage(Message):
         self.heard, self.route = heard, route
 
 
+class NewRequest(Message):
+    def __init__(self, heard):
+        super().__init__(heard.chat, heard.text, heard.sender, heard.id)
+
+
+FOLLOW_UP_COMMANDS = {"yes": CHAT_CONFIRM, "no": CHAT_CANCEL}
+
+
+def read_as(message, word):
+    if word == "new":
+        return NewRequest(message)
+    command = FOLLOW_UP_COMMANDS.get(word)
+    return Message(message.chat, command, message.sender, message.id) if command else message
+
+
 def answered_episode(message, reply, lines, route="", corrects=""):
     said = reply[0] if reply else ""
     failed = not said or said.startswith("⚠️")
@@ -2348,15 +2402,30 @@ def confirmed_match(routes, text, known):
     return matched if matched and matched.route["status"] == "confirmed" else None
 
 
+SKILL_ACTIONS = ("learn", "list", "forget")
+
+
 def routed_proposal(line):
     words = line.split()
-    values = f" ({' '.join(words[1:])})" if words[1:] else ""
-    return f"I think you mean {proposed_name(command_of(line))}{values}. Shall I?"
+    skill = used_skill(words)
+    if skill:
+        return proposal(proposed_name(skill.name, skill.purpose), words[2:])
+    command = command_of(line)
+    return proposal(proposed_name(command, what_of(command)), words[1:])
 
 
-def proposed_name(command):
-    what = what_of(command)
-    return f"{command}: {what}" if what else command
+def used_skill(words):
+    used = words[:1] == ["/skill"] and words[1:2] and words[1] not in SKILL_ACTIONS
+    return Skills.get(words[1]) if used else None
+
+
+def proposal(name, values):
+    shown = f" ({' '.join(values)})" if values else ""
+    return f"I think you mean {name}{shown}. Shall I?"
+
+
+def proposed_name(name, what):
+    return f"{name}: {what}" if what else name
 
 
 def what_of(command):
@@ -2617,6 +2686,7 @@ class Talk:
         self.episodes = episodes or NoEpisodes()
         self.amending, self.amended_texts = {}, {}
         self.answering_chats = set()
+        self.held_uses = {}
 
     def amend(self, chat, original, proposal):
         self.amending[chat] = (original, proposal)
@@ -2767,12 +2837,39 @@ class Talk:
         names = named_commands(text)
         if not names:
             return self.answered(channel, message, asked, memories, state, thread, tokens)
+        if {"instruct", "skill"} <= set(names):
+            return self.skill_before_use(channel, message, asked, state, thread, tokens)
         if "instruct" in names:
             return instruct_line(message)
         if any(takes_words(name) for name in names):
             filled = self.filled(channel, message, asked, names, state, thread, tokens)
             return routed_lines(filled, names) or slashed_lines(text)
         return "\n".join(f"/{name}" for name in names)
+
+    def skill_before_use(self, channel, message, asked, state, thread, tokens):
+        filled = self.filled(channel, message, asked, ["skill"], state, thread, tokens)
+        lines = routed_lines(filled, ["skill"])
+        if not lines:
+            return instruct_line(message)
+        for name in learned_names(lines):
+            self.held_uses[name] = (channel, message)
+        return lines
+
+    def held_use(self, name):
+        return self.held_uses.pop(name, None)
+
+    def skill_use(self, name):
+        def write(channel, message, state=NO_CHAT_STATE, tokens=CHAT_MAX_REPLY_TOKENS):
+            return self.modeled_reply(
+                channel, message, state, tokens, lambda *asked: self.skill_used(name, *asked)
+            )
+
+        return write
+
+    def skill_used(self, name, channel, message, asked, memories, state, thread, tokens):
+        filled = self.filled(channel, message, asked, ["skill"], state, thread, tokens)
+        uses = [line for line in filled.splitlines() if bare_line(line).split()[:2] == ["/skill", name]]
+        return "\n".join(uses) or instruct_line(message)
 
     def routed(self, channel, message, asked):
         system = Prompts.CHAT_ROUTE_SYSTEM.format(index=chat_index())
@@ -2822,7 +2919,7 @@ class Talk:
                 {
                     "role": "user",
                     "content": f"They asked: {asked}\nCommand: {command_with_what(line)}\n"
-                    f"{exit_line}Output:\n{output[-CHAT_COMMAND_OUTPUT_READ_CHARS:]}",
+                    f"{exit_line}Output:\n{tail_from_a_line_start(output)}",
                 },
             ],
             CHAT_MAX_REPLY_TOKENS,
@@ -2855,6 +2952,17 @@ class Talk:
                 Models.quick_reply([{"role": "user", "content": "hi"}], 1)
             except OllamaError as exc:
                 say.warn(f"The model did not load for chat: {first_words(exc)}")
+
+
+def tail_from_a_line_start(output):
+    if len(output) <= CHAT_COMMAND_OUTPUT_READ_CHARS:
+        return output
+    tail = output[-CHAT_COMMAND_OUTPUT_READ_CHARS:]
+    boundary = "\n" if "\n" in tail else " "
+    if output[-CHAT_COMMAND_OUTPUT_READ_CHARS - 1] in {"\n", boundary}:
+        return tail
+    _, found, rest = tail.partition(boundary)
+    return rest if found else tail
 
 
 class Questions:
@@ -2939,7 +3047,13 @@ def chat_index():
             f"/{command.name} — {command.what}" for command in chat_commands if command.group == group
         ]
         lines += [f"{group}:", *purposes] if purposes else []
-    return "\n".join(lines + [f"/skill {skill.name} — {skill.purpose}" for skill in Skills.all()])
+    skills = [f"/skill {skill.name} — {skill.purpose}" for skill in Skills.all()]
+    return "\n".join([*lines, LEARN_A_TOOL, *skills])
+
+
+LEARN_A_TOOL = (
+    "/skill learn NAME PURPOSE — learn a tool on this computer that is not a skill below, to use it"
+)
 
 
 def command_details(names):
@@ -2989,6 +3103,19 @@ def is_routed(line, names):
 
 def instruct_line(message):
     return f"/instruct {message.text}"
+
+
+def learned_names(lines):
+    learns = (bare_line(line).split() for line in lines.splitlines())
+    return [words[2] for words in learns if words[1:2] == ["learn"] and len(words) > 2]
+
+
+def learning_skill(arguments):
+    return arguments[2] if arguments[:2] == ["skill", "learn"] and len(arguments) > 2 else ""
+
+
+def not_done(channel, message):
+    channel.send(message.chat, md(t"⚠️ **Not done:** {message.text}"))
 
 
 def amend_turns(original, proposal):

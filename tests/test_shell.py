@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import made_program
 from test_console import Recorder
 
 from tinkerkit.chat.markup import Message
@@ -11,6 +12,7 @@ from tinkerkit.chat.shell import (
     AtOnceLine,
     Checked,
     PlainLine,
+    ReadOnlyLine,
     RootLine,
     Shell,
     UndoneLine,
@@ -19,7 +21,7 @@ from tinkerkit.chat.shell import (
 )
 from tinkerkit.desk import Questions, Talk
 from tinkerkit.memory.memories import Scratchpad
-from tinkerkit.model.models import Models, QuickModel
+from tinkerkit.model.models import Models, OllamaError, QuickModel, ThinkLevels
 from tinkerkit.prompts import Prompts
 from tinkerkit.settings import EPISODE_FOUND_CHARS, Home
 
@@ -45,6 +47,45 @@ def test_a_proposal_sends_the_whole_thread_each_turn_cut(measured_model, fake_ol
     assert "x" * EPISODE_FOUND_CHARS in sent and "x" * (EPISODE_FOUND_CHARS + 1) not in sent
 
 
+WAITING = {"line": "ls *.pdf", "does": "lists the pdfs"}
+
+
+@pytest.mark.spec("INS-2")
+@pytest.mark.parametrize(
+    ("reply", "word"),
+    [
+        ("amend", "amend"),
+        ("new", "new"),
+        ("yes", "yes"),
+        ("no", "no"),
+        ("Amend.", "amend"),
+        ("`yes`", "yes"),
+        (" NO!\n", "no"),
+        ("It sounds like they want to amend it", "new"),
+        ("", "new"),
+        ("maybe", "new"),
+        (OllamaError("connection refused"), "new"),
+    ],
+)
+def test_a_follow_up_reads_its_word_and_anything_else_as_new(measured_model, fake_ollama, reply, word):
+    fake_ollama.reply(reply)
+    assert Shell(Talk("cmds"), Path.cwd(), Questions()).follow_up(Recorder(), "1", WAITING, "hm") == word
+
+
+@pytest.mark.spec("INS-2")
+def test_a_follow_up_sends_the_line_and_the_message_with_think_off_at_temperature_0(
+    measured_model, fake_ollama, monkeypatch
+):
+    monkeypatch.setattr(ThinkLevels, "values", staticmethod(lambda name: ["low", "medium", "high"]))
+    fake_ollama.reply("amend")
+    Shell(Talk("cmds"), Path.cwd(), Questions()).follow_up(Recorder(), "1", WAITING, "only the big ones")
+    call = fake_ollama.calls[-1]
+    system, user = call["messages"]
+    assert "ls *.pdf" in system["content"] and "lists the pdfs" in system["content"]
+    assert user == {"role": "user", "content": "only the big ones"}
+    assert call["think"] is False and call["options"]["temperature"] == 0
+
+
 @pytest.mark.spec("INS-2")
 def test_a_proposal_shows_its_line_does_touches_and_undo(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
@@ -55,7 +96,7 @@ def test_a_proposal_shows_its_line_does_touches_and_undo(measured_model, fake_ol
     shown = shell.propose(channel, Message("1", "rename a"), "", 300, asked("rename a"))
     assert "```\nmv -n a.txt b.txt\n```" in shown and "renames a to b" in shown
     assert "a.txt" in shown.split("```")[-1] and "b.txt" in shown.split("```")[-1]
-    assert "mv -n b.txt a.txt" in shown and "can't be undone" not in shown
+    assert "**Undo:** `mv -n b.txt a.txt`" in shown and "can't be undone" not in shown
     held = shell.take(channel, "1")
     assert held["touches"] == ["a.txt", "b.txt"] and held["undo"] == "mv -n b.txt a.txt"
 
@@ -75,8 +116,8 @@ def test_a_missing_undo_puts_back_the_backups_of_what_it_touches(measured_model,
 @pytest.mark.spec("INS-2")
 def test_a_missing_undo_touching_nothing_has_nothing_to_undo(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply('{"line": "date", "does": "shows the date"}')
-    shown = shell.propose(channel, Message("1", "the date"), "", 300, asked("the date"))
+    fake_ollama.reply("low: a plain request").reply('{"line": "say hi", "does": "says hi"}')
+    shown = shell.propose(channel, Message("1", "say hi"), "", 300, asked("say hi"))
     assert "nothing to undo" in shown and "can't be undone" not in shown
     assert shell.take(channel, "1")["undo"] == ""
 
@@ -144,6 +185,17 @@ def test_a_proposal_is_shown_as_a_guess_that_waits(measured_model, fake_ollama, 
     assert shell.take(channel, "1")["line"] == "ls -S"
 
 
+@pytest.mark.spec("INS-2")
+def test_a_read_only_proposal_shows_no_undo(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply("low: a plain request").reply(
+        '{"line": "ls -S", "does": "sorts by size", "undo": "nothing"}'
+    )
+    shown = shell.propose(channel, Message("1", "by size"), "", 300, asked("by size"))
+    assert "Undo:" not in shown and "nothing to undo" not in shown
+    assert "**Touches:** nothing\n👉 `/confirm`" in shown
+
+
 @pytest.mark.spec("INS-9")
 def test_a_read_only_line_shaped_like_a_recalled_tool_line_runs_at_once(
     measured_model, fake_ollama, tmp_path
@@ -171,7 +223,8 @@ def test_a_read_only_line_shaped_like_a_recalled_tool_line_runs_at_once(
     ],
 )
 def test_any_other_line_is_a_guess_that_waits(line, known, tmp_path):
-    assert type(Checked.of(line, tmp_path, known)) is PlainLine
+    checked = Checked.of(line, tmp_path, known)
+    assert isinstance(checked, PlainLine) and not isinstance(checked, AtOnceLine)
 
 
 @pytest.mark.spec("INS-9")
@@ -179,7 +232,7 @@ def test_path_arguments_are_left_out_of_a_lines_shape(tmp_path):
     (tmp_path / "notes.txt").write_text("")
     assert isinstance(Checked.of("wc -l notes.txt", tmp_path, ["wc -l ~/a.txt"]), AtOnceLine)
     assert isinstance(Checked.of("du -sh .", tmp_path, ["du -sh /var"]), AtOnceLine)
-    assert type(Checked.of("wc -l missing", tmp_path, ["wc -l"])) is PlainLine
+    assert type(Checked.of("wc -l missing", tmp_path, ["wc -l"])) is ReadOnlyLine
 
 
 @pytest.mark.spec("REM-6")
@@ -285,6 +338,51 @@ def test_shell_proposes_one_command(measured_model, fake_ollama):
     fake_ollama.reply("low: a plain request")
     fake_ollama.reply('{"line": "df -h", "does": "shows the free space", "undo": "true"}')
     assert "can't be undone" not in shell.propose(channel, Message("1", "disk"), "", 300, asked("disk"))
+
+
+def proposal_sent(fake_ollama, tmp_path, thread):
+    shell = Shell(Talk("cmds"), tmp_path, Questions())
+    fake_ollama.reply("low: a plain request").reply('{"line": "ls", "does": "lists"}')
+    shell.propose(Recorder(), Message("1", thread[-1]["text"]), "", 300, thread)
+    return fake_ollama.calls[-1]["messages"][-1]["content"]
+
+
+@pytest.mark.spec("INS-2")
+def test_a_program_the_request_names_is_probed_before_the_first_proposal(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    program = made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
+    sent = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos"))
+    probe, request = sent.split("\n\nrequest: ")
+    assert probe.startswith("probe: Command: shrink\n") and request == "shrink the photos"
+    assert f"Program: {program}" in probe and "usage: shrink [-q] FILE" in probe
+
+
+@pytest.mark.spec("INS-2")
+def test_a_system_program_is_not_probed(measured_model, fake_ollama, shell_world, tmp_path):
+    assert proposal_sent(fake_ollama, tmp_path, asked("ls the photos")) == "request: ls the photos"
+
+
+@pytest.mark.spec("INS-2")
+def test_a_program_a_recalled_tool_line_uses_is_not_probed(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
+    remembering("tool", "photos go through shrink", "shrink -q photos")
+    sent = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos"))
+    assert sent == "request: shrink the photos"
+
+
+@pytest.mark.spec("INS-2")
+def test_a_later_proposal_probes_nothing(measured_model, fake_ollama, shell_world, tmp_path):
+    made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
+    thread = [
+        *asked("shrink the photos"),
+        {"said": "proposal", "text": "ls"},
+        {"said": "amend", "text": "less"},
+    ]
+    sent = proposal_sent(fake_ollama, tmp_path, thread)
+    assert "probe:" not in sent and sent.startswith("request: shrink the photos")
 
 
 @pytest.mark.spec("INS-2")
@@ -407,6 +505,10 @@ def test_checked_passes_reversible_lines(tmp_path, line):
         "ls &>/dev/null",
         "ls 2>&1 | sort",
         "ls >&2",
+        "command -v jq",
+        "command -V jq",
+        "true",
+        "command -v jq || true",
     ],
 )
 def test_checked_reads_read_only_lines(line):
@@ -443,6 +545,10 @@ def test_checked_reads_read_only_lines(line):
         "uniq x out",
         "tree -o out",
         "echo 'unclosed",
+        "command jq",
+        "command",
+        "command rm x",
+        "jq --help",
     ],
 )
 def test_checked_refuses_lines_that_do_more_than_read(line):

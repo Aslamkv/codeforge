@@ -250,7 +250,7 @@ COMMANDS = [
         "learn",
         "Learn",
         "learn WHAT",
-        "learn a language, a tool or a domain",
+        "learn a language or a domain",
         "Learn something and keep it for the builds that need it. Tinker tells what it is: a language "
         '("Python 3.14"), a tool ("Flask"), a domain ("food bank inventory", researched with its sources '
         "cross-checked), or NAME = DEFINITION (or an alias in your shell): a command of yours. No quotes needed.",

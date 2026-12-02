@@ -406,6 +406,15 @@ def test_the_route_prompt_sends_doing_and_how_to_on_this_computer_to_instruct():
     assert route.index("`/instruct`") < route.index("only the command names")
 
 
+@pytest.mark.spec("CNV-18", "LRN")
+def test_the_route_prompt_sends_learning_a_program_here_to_use_it_to_skill_then_instruct():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/skill — learn a tool")
+    assert "A wish to learn a program on this computer and use it is `/skill` then `/instruct`" in route
+    assert "`/learn` studies a topic, never a tool on this computer" in route
+    assert "(`/skill` then `/instruct` for `learn mgen on this computer and make an image with it`)" in route
+    assert route.index("`/skill` then `/instruct`") < route.index("only the command names")
+
+
 @pytest.mark.spec("CNV-18")
 def test_the_route_prompt_never_asks_and_sends_unsure_to_instruct():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
@@ -483,6 +492,20 @@ def test_the_fill_prompt_asks_for_only_the_check_line_when_asked_what_a_system_c
 def test_the_route_prompt_keeps_ram_for_system_ram():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — ask\n/system — checks")
     assert "`knowledge`" not in route and "where only RAM means `/system ram`" in route
+
+
+@pytest.mark.spec("INS-2")
+def test_the_follow_up_prompt_names_the_waiting_line_and_what_it_does():
+    follow_up = Prompts.FOLLOW_UP_SYSTEM.format(line="ls *.pdf", does="lists the pdfs")
+    assert "ls *.pdf" in follow_up and "lists the pdfs" in follow_up
+
+
+@pytest.mark.spec("INS-2")
+def test_the_follow_up_prompt_asks_for_only_one_of_four_words():
+    follow_up = Prompts.FOLLOW_UP_SYSTEM.format(line="ls", does="lists")
+    assert "ONLY one word" in follow_up
+    assert all(f"`{word}`" in follow_up for word in ("yes", "no", "amend", "new"))
+    assert "only the pdfs" in follow_up and "leave it" in follow_up and "looks good" in follow_up
 
 
 @pytest.mark.spec("CNV-18", "CNV-11")

@@ -228,13 +228,16 @@ class SkillLearner:
 
     @staticmethod
     def described(probe, purpose):
+        return f"{SkillLearner.found(probe)}\nPurpose: {purpose}"
+
+    @staticmethod
+    def found(probe):
         return (
             f"Command: {probe.name}\n"
             f"Taught to Tinker: {probe.taught or 'nothing'}\n"
             f"Shell says: {probe.shell or 'nothing'}\n"
             f"Program: {probe.program or 'none found'}\n"
-            f"Help:\n{probe.help[:SKILL_HELP_CHARS] or 'none'}\n"
-            f"Purpose: {purpose}"
+            f"Help:\n{probe.help[:SKILL_HELP_CHARS] or 'none'}"
         )
 
     @staticmethod

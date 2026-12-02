@@ -422,6 +422,24 @@ def add_back(number):
     Queue.add_back(number)
 
 
+@pytest.fixture
+def shell_world(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setenv("ZDOTDIR", str(tmp_path))
+    (tmp_path / ".zshrc").write_text("alias thumbs='shrink -q'\n")
+    return bin_dir
+
+
+def made_program(bin_dir, name, script):
+    program = bin_dir / name
+    program.write_text(f"#!/bin/sh\n{script}\n")
+    program.chmod(0o755)
+    return program
+
+
 def quick_model_replying(monkeypatch, reply):
     asked = []
 

@@ -129,15 +129,15 @@ class Instructions:
 
 
 def corrected_request(thread):
-    stretch = thread[last_output_index(thread) + 1 :]
+    stretch = thread[max(last_index(thread, "output") + 1, last_index(thread, "request")) :]
     if sum(said["said"] == "proposal" for said in stretch) <= 1:
         return ""
     return "\n".join(said["text"] for said in stretch if said["said"] in ("request", "amend"))
 
 
-def last_output_index(thread):
-    outputs = [index for index, said in enumerate(thread) if said["said"] == "output"]
-    return outputs[-1] if outputs else -1
+def last_index(thread, turn):
+    indexes = [index for index, said in enumerate(thread) if said["said"] == turn]
+    return indexes[-1] if indexes else -1
 
 
 class RunEnd(NamedTuple):
