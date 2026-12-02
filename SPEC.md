@@ -2031,8 +2031,8 @@ the person (**INT**).
   and fewer when more would not fit the quick model's prompt: a batch closes before the episode whose JSON would
   take it past the budget (the model's `max_prompt_tokens` × `chars_per_token`, less the system prompt), and an
   episode over the budget alone goes in a batch of its own with its texts (message, reply, task or any other)
-  digested to fit, the room shared so the shorter texts stay whole and the longer split what is left: each is
-  split into segments that fit, `DREAM_DIGEST_SYSTEM` summarizes each segment keeping its numbers, names and
+  digested to fit, the room shared so the shorter texts stay whole and the longer split what is left, each text
+  measured as sent (escapes included): each is split into segments that fit, `DREAM_DIGEST_SYSTEM` summarizes each segment keeping its numbers, names and
   conclusion, and the joined summaries are summarized again until they fit; a digest call that fails leaves the
   text cut to fit instead. The recalled memories the batch shows count in its budget: they fill what its
   episodes leave, best ranked first; a memory whose text does not fit is shown by its gist alone, and the lowest

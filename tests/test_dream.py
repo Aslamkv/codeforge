@@ -786,6 +786,34 @@ def test_a_digest_that_does_not_shrink_leaves_the_text_cut(home_store, monkeypat
 
 
 @pytest.mark.spec("DRM-3")
+def test_a_text_full_of_escapes_is_cut_to_fit_as_sent(home_store, monkeypatch):
+    before = episode()
+    episode(message='"' * 2000)
+    room = 2 * episode_chars(before)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {})
+    dream().consolidate(NOW)
+    cut = consolidate_episodes(asked)[1][0]
+    assert cut["person"]["message"].startswith('"') and len(json.dumps(cut, ensure_ascii=False)) <= room
+
+
+@pytest.mark.spec("DRM-3")
+def test_digest_segments_fit_the_budget_as_sent_escapes_included(home_store, monkeypatch):
+    room = 2 * episode_chars(episode())
+    total = len(Prompts.DREAM_CONSOLIDATE_SYSTEM) + room
+    message = 'say "hi"\n' * (total // 2)
+    episode(message=message)
+    prompt_room(home_store, room)
+    asked = replying(monkeypatch, {}, {}, digest=lambda text: "s")
+    dream().consolidate(NOW)
+    sent = [
+        messages[1]["content"] for messages in asked if messages[0]["content"] == Prompts.DREAM_DIGEST_SYSTEM
+    ]
+    assert sent and all(len(content) <= total - len(Prompts.DREAM_DIGEST_SYSTEM) for content in sent)
+    assert "".join(text for text in digest_texts(asked) if set(text) - {"s", "\n"}).startswith(message)
+
+
+@pytest.mark.spec("DRM-3")
 def test_a_question_over_the_lasts_budget_is_sent_digested(home_store, monkeypatch):
     before = question()
     oversize = question(reply="x" * 2000)

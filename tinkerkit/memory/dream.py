@@ -148,7 +148,9 @@ def digested(episode, room):
 def fitted(episode, room):
     if not over(episode_chars(episode), room):
         return episode
-    return episode | {key: episode[key][:share] for key, share in cut_shares(episode, room).items()}
+    return episode | {
+        key: sent_prefix(episode[key], share) for key, share in cut_shares(episode, room).items()
+    }
 
 
 def cut_keys(episode):
@@ -156,20 +158,20 @@ def cut_keys(episode):
 
 
 def cut_shares(episode, room):
-    keys = sorted(cut_keys(episode), key=lambda key: len(episode[key]))
+    keys = sorted(cut_keys(episode), key=lambda key: sent_chars(episode[key]))
     left = max(0, room - episode_chars(episode | dict.fromkeys(keys, "")))
     shares = {}
     for place, key in enumerate(keys):
-        shares[key] = min(len(episode[key]), left // (len(keys) - place))
+        shares[key] = min(sent_chars(episode[key]), left // (len(keys) - place))
         left -= shares[key]
     return shares
 
 
 def digest(text, share):
     segment = Models.quick_prompt_chars(Prompts.DREAM_DIGEST_SYSTEM) - DIGEST_WRAPPER_CHARS
-    while 0 < share < len(text) and segment > 0:
+    while 0 < share < sent_chars(text) and segment > 0:
         shorter = summaries_joined(text, segment)
-        if shorter is None or len(shorter) >= len(text):
+        if shorter is None or sent_chars(shorter) >= sent_chars(text):
             return text
         text = shorter
     return text
@@ -177,18 +179,38 @@ def digest(text, share):
 
 def summaries_joined(text, segment):
     summaries = []
-    for start in range(0, len(text), segment):
-        said = summary(text[start : start + segment])
+    for piece in segments(text, segment):
+        said = summary(piece)
         if said is None:
             return None
         summaries.append(said)
     return "\n".join(summaries)
 
 
+def segments(text, room):
+    while text:
+        piece = sent_prefix(text, room) or text[:1]
+        yield piece
+        text = text[len(piece) :]
+
+
 def summary(segment):
     reply = asked(Prompts.DREAM_DIGEST_SYSTEM, json.dumps({"text": segment}, ensure_ascii=False))
     said = reply.get("summary") if isinstance(reply, dict) else None
     return said if isinstance(said, str) else None
+
+
+def sent_prefix(text, room):
+    used = 0
+    for place, char in enumerate(text[:room]):
+        used += sent_chars(char)
+        if used > room:
+            return text[:place]
+    return text[:room]
+
+
+def sent_chars(text):
+    return len(json.dumps(text, ensure_ascii=False)) - 2
 
 
 class Dream:
