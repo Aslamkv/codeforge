@@ -999,10 +999,25 @@ def test_reboot_at_the_terminal_restores_it_and_execs_tinker_with_the_same_argum
     assert handed == [] and happened == [("restore", "as before"), exec_again()]
 
 
-@pytest.mark.spec("CNV-9")
-def test_exit_neither_restores_nor_execs(monkeypatch):
+@pytest.mark.spec("CNV-6")
+def test_exit_at_the_terminal_restores_it_and_execs_nothing(monkeypatch):
     _, happened = typed_at_the_terminal(monkeypatch, "/exit")
-    assert happened == []
+    assert happened == [("restore", "as before")]
+
+
+@pytest.mark.spec("CNV-6")
+def test_ctrl_c_restores_the_terminal(desk, home_store, monkeypatch):
+    goodbyes_handed(monkeypatch)
+    happened = rebooted(monkeypatch)
+    channel = Listening("bot")
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Desk, "listen_until_ended", interrupted)
+    Desk([channel], Path.cwd()).run()
+    assert happened == [("restore", "as before")]
+    channel.claimed.close()
 
 
 def typed_at_the_terminal(monkeypatch, line):

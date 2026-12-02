@@ -839,7 +839,8 @@ class Desk:
                 say.title("Stopped listening.", "🛑")
         finally:
             Desk.unload_models()
-        self.leaving.after(terminal)
+            restore_terminal(terminal)
+        self.leaving.after()
 
     @staticmethod
     def unload_models():
@@ -3108,7 +3109,7 @@ class Exiting:
     def part(self, desk):
         desk.say_goodbye()
 
-    def after(self, terminal):
+    def after(self):
         pass
 
 
@@ -3116,8 +3117,7 @@ class Rebooting(Exiting):
     def part(self, desk):
         pass
 
-    def after(self, terminal):
-        restore_terminal(terminal)
+    def after(self):
         command = tinker_command()
         os.execv(command[0], command + sys.argv[1:])
 

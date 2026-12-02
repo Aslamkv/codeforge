@@ -1188,8 +1188,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   colour, they show above the prompt as one live block, the lines under the Tinkering line dim and indented, all redrawn
   in place; otherwise what goes on now prints as a line of its own each time it changes. When the thing is done, the
   live block clears and only the lines not yet printed follow. `/exit` or end of input closes it at once, asking
-  nothing: the terminal reads it itself, and Tinker can be started again there. A plain `exit` is a chat. On a terminal,
-  the prompt reads through `LineEditor` (**MSG-9**), and up and down on it go through the lines typed before, the last
+  nothing: the terminal reads it itself, and Tinker can be started again there. However Tinker ends, it leaves the
+  terminal as it was before Tinker read it. A plain `exit` is a chat. On a terminal, the prompt reads through
+  `LineEditor` (**MSG-9**), and up and down on it go through the lines typed before, the last
   1000 kept in the home's `prompt_history`, so they outlive a restart. Typing `/` there opens `CommandMenu` (**MSG-10**)
   under the prompt, narrowed as you type; up and down move in the menu while it is open. Piped input reads lines as
   before. `/model` or `/model calibrate` typed alone there prints the recipe (**MOD-28**), opens its select box on the
@@ -1257,16 +1258,15 @@ The terminal and the chats are one conversation: the same commands, the same ans
   shows what it deletes and waits for `/confirm` (**SET-8**), but `clear chat`, which deletes no record (the history
   keeps it), is done at once. `/exit` in a chat asks first, as Tinker cannot be started again from there (the terminal's
   closes at once, **CNV-6**); the person's `/exit` and `/confirm` are taken out at once, and the question as Tinker ends
-  (its status says it no longer listens). `/reboot`, at the terminal or in a chat, is done at once, asking nothing,
-  as Tinker comes back by itself: Tinker ends as `/exit` does but hands no goodbye, the terminal left as it was before
-  Tinker read it, and its process is replaced by a fresh `tinker` with the same arguments, so code changed since it
-  started takes effect; jobs go on (**JOB-9**), and the fresh Tinker clears each chat and sends its banner as it starts
-  (**CNV-7**). The preview of a deletion is what `tinker` printed (its stdout); a preview
-  that fails (an unknown number: `No reading #15`) is the answer, and nothing waits for `/confirm`. The plan
-  that waits is kept without the lines on what to send next: the chat never filters `tinker`'s text. The conversation
-  that sends a command that starts or goes on with a job (a `job` command, `/confirm`, `/amend`, `rename`, `resume`,
-  `exercise LANGUAGE`) is that step's asker: only it sees the job's progress, its ending and the plan that waits; every
-  other conversation, another chat on the same channel too, sees only the status.
+  (its status says it no longer listens). `/reboot`, at the terminal or in a chat, is done at once, asking nothing, as
+  Tinker comes back by itself: Tinker ends as `/exit` does but hands no goodbye, and its process is replaced by a fresh
+  `tinker` with the same arguments, so code changed since it started takes effect; jobs go on (**JOB-9**), and the fresh
+  Tinker clears each chat and sends its banner as it starts (**CNV-7**). The preview of a deletion is what `tinker`
+  printed (its stdout); a preview that fails (an unknown number: `No reading #15`) is the answer, and nothing waits for
+  `/confirm`. The plan that waits is kept without the lines on what to send next: the chat never filters `tinker`'s
+  text. The conversation that sends a command that starts or goes on with a job (a `job` command, `/confirm`, `/amend`,
+  `rename`, `resume`, `exercise LANGUAGE`) is that step's asker: only it sees the job's progress, its ending and the
+  plan that waits; every other conversation, another chat on the same channel too, sees only the status.
 - **CNV-10** Each chat has at most one question that waits for the person (a deletion, a chat's `/exit`, an
   instruction's proposal, words a command needs), kept in one place by channel and chat:
   what its answer runs and what a cancel says. `Desk.settle` runs what waits for a `/confirm`. A yes or no in
