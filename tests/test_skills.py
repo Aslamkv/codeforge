@@ -422,6 +422,23 @@ def test_run_gives_existing_files_whose_paths_it_printed(plain_shell, tmp_path):
 
 
 @pytest.mark.spec("SKL-4")
+def test_run_whose_new_file_holds_a_printed_path_gives_that_files_content(plain_shell, tmp_path):
+    made = tmp_path / "made.png"
+    made.write_bytes(b"\x89PNG image")
+    result = SkillRun(made_skill(template="echo {path} > out.png", slots=[])).run({"path": str(made)})
+    assert result.ok and [path.name for path in result.files] == ["out.png"]
+    assert result.files[0].read_bytes() == b"\x89PNG image"
+
+
+@pytest.mark.spec("SKL-4")
+def test_run_keeps_a_new_file_whose_text_is_not_one_existing_path(plain_shell, tmp_path):
+    result = SkillRun(made_skill(template="echo {words} > out.txt", slots=[])).run(
+        {"words": f"{tmp_path} and more"}
+    )
+    assert result.files[0].read_text() == f"{tmp_path} and more\n"
+
+
+@pytest.mark.spec("SKL-4")
 def test_run_gives_what_it_printed_as_text_when_no_file(plain_shell):
     result = SkillRun(made_skill(template="echo hello {who}", output="text", slots=[])).run({"who": "you"})
     assert (result.ok, result.files, result.text) == (True, [], "hello you\n")

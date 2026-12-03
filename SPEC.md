@@ -1148,7 +1148,9 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   folder of its own (`Home.skill_folder`), and measures its peak memory: the highest rise in the computer's
   memory in use over the run, sampled every `SKILL_MEMORY_SAMPLE_SECONDS` while it runs (so memory a program
   takes on a GPU that shares the RAM counts), or the run's own peak when that is higher. Its output is the files new in the
-  folder, else the existing files whose paths it printed, else what it printed, as text. A run that exits
+  folder, else the existing files whose paths it printed, else what it printed, as text. A new file that holds
+  only the path of another existing file, as when a program's printed path is sent into it, takes that file's
+  content. A run that exits
   non-zero, or a `files` skill that gives no file, fails with what it printed.
 - **SKL-5** A learn ends with one trial run with the slots' sample values, after the model in use is unloaded.
   A slot whose sample value is the name of a file the trial wrote is a file the line writes: the template takes

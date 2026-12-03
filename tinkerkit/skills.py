@@ -23,6 +23,7 @@ COLLECTION = "skills"
 SKILL_PROBE_SECONDS = 10
 SKILL_MEMORY_SAMPLE_SECONDS = 0.5
 SKILL_HELP_CHARS = 4000
+SKILL_PATH_BYTES = 4096
 SKILL_DRAFT_TOKENS = 800
 SKILL_OUTPUTS = ("files", "text")
 SKILL_UNREADABLE = "The model's reply for the skill could not be read"
@@ -545,7 +546,26 @@ class SkillRun:
 
     @staticmethod
     def new_files(folder):
-        return sorted(path for path in folder.rglob("*") if path.is_file())
+        made = sorted(path for path in folder.rglob("*") if path.is_file())
+        for path in made:
+            SkillRun.fill_from_named_file(path)
+        return made
+
+    @staticmethod
+    def fill_from_named_file(path):
+        named = SkillRun.named_file(path)
+        if named:
+            shutil.copyfile(named, path)
+
+    @staticmethod
+    def named_file(path):
+        if path.stat().st_size > SKILL_PATH_BYTES:
+            return None
+        text = path.read_bytes().decode(errors="replace").strip()
+        named = path.parent / text
+        if text and "\n" not in text and named.is_file() and not named.samefile(path):
+            return named
+        return None
 
     @staticmethod
     def printed_files(text, folder):
