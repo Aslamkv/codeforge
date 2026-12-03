@@ -4,11 +4,13 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .build.project import Subsystem
+from .lines import LineRisk
 from .messages import say
 from .model.models import Calibrator, Models, Ollama, OllamaError
 from .prompts import Prompts, Reply
@@ -25,6 +27,9 @@ SKILL_DRAFT_TOKENS = 800
 SKILL_OUTPUTS = ("files", "text")
 SLOT_RE = re.compile(r"\{(\w+)\}")
 DOLLAR_SLOT_RE = re.compile(r'(?P<quote>")?\$(?P<brace>\{)?(?P<name>\w+)(?(brace)\})(?(quote)")')
+RM_RE = re.compile(
+    r"(?P<lead>(?:^|[;&|(\n]|\s-exec(?:dir)?\s)\s*(?:(?:sudo|doas)\s+)?)(?:[\w./~-]*/)?rm(?:\s+-\S*)*(?=\s|$)"
+)
 NO_SKILLS = "No skills yet: tinker skill learn NAME [PURPOSE] learns one."
 
 
@@ -65,6 +70,9 @@ class Skill:
             name = shlex.quote(slot["sample"])
             self.template = re.sub(rf"\$?\{{{slot['name']}\}}", lambda _, name=name: name, self.template)
             self.slots.remove(slot)
+
+    def trash_instead_of_rm(self):
+        self.template = RM_RE.sub(lambda found: f"{found['lead']}trash", self.template)
 
     def glance(self):
         slots = f"slots {', '.join(slot['name'] for slot in self.slots)}" if self.slots else "no slots"
@@ -183,12 +191,24 @@ class SkillLearner:
 
     @staticmethod
     def probe(name):
-        taught = SkillLearner.taught(name)
-        shell = SkillLearner.shell_says(name)
-        program = SkillLearner.program(taught, shell)
-        if taught is None and not shell and not program:
+        taught, shell, program = SkillLearner.found_as(name)
+        if not SkillLearner.anywhere(taught, shell, program):
             raise SystemExit(f"{name} is not taught, not known to your shell and not a program on PATH")
         return Probe(name, taught, shell, program, SkillLearner.help(program))
+
+    @staticmethod
+    def findable(name):
+        return SkillLearner.anywhere(*SkillLearner.found_as(name))
+
+    @staticmethod
+    def found_as(name):
+        taught = SkillLearner.taught(name)
+        shell = SkillLearner.shell_says(name)
+        return taught, shell, SkillLearner.program(taught, shell)
+
+    @staticmethod
+    def anywhere(taught, shell, program):
+        return taught is not None or bool(shell) or bool(program)
 
     @staticmethod
     def run(name, purpose):
@@ -197,6 +217,8 @@ class SkillLearner:
     @staticmethod
     def learned(name, purpose):
         skill = SkillLearner.drafted(SkillLearner.probe(name), purpose)
+        skill.trash_instead_of_rm()
+        SkillLearner.check_trial(SkillRun(skill).command(skill.samples()))
         unloaded(Ollama.loaded_models() or [])
         result = SkillRun(skill).run(skill.samples())
         if result.ok:
@@ -205,6 +227,13 @@ class SkillLearner:
             skill.fixed(path.name for path in result.files)
             Skills.put(skill)
         return result
+
+    @staticmethod
+    def check_trial(line):
+        with tempfile.TemporaryDirectory() as folder:
+            refusal = LineRisk.of(line, folder).refusal
+        if refusal:
+            raise SystemExit(f"The skill's trial would run {line}, which {refusal}, so it was not tried")
 
     @staticmethod
     def drafted(probe, purpose):
@@ -228,7 +257,8 @@ class SkillLearner:
 
     @staticmethod
     def described(probe, purpose):
-        return f"{SkillLearner.found(probe)}\nPurpose: {purpose}"
+        purpose_line = f"\nPurpose: {purpose}" if purpose else ""
+        return f"{SkillLearner.found(probe)}{purpose_line}"
 
     @staticmethod
     def found(probe):

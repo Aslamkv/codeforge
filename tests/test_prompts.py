@@ -491,7 +491,14 @@ def test_the_fill_prompt_asks_for_only_the_check_line_when_asked_what_a_system_c
 @pytest.mark.spec("CNV-18", "SYS-1")
 def test_the_route_prompt_keeps_ram_for_system_ram():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — ask\n/system — checks")
-    assert "`knowledge`" not in route and "where only RAM means `/system ram`" in route
+    assert "`knowledge`" not in route and "A question about RAM alone is `/system ram`." in route
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_replies_none_alone():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — ask\n/system — checks")
+    assert "Reply with only the command names, one per line, or with `none` alone, never both." in route
+    assert "or `none`." not in route
 
 
 @pytest.mark.spec("INS-2")

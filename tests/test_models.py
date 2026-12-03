@@ -107,9 +107,28 @@ def test_quick_calls_use_the_measured_model(measured_model, fake_ollama, tinker_
 
 
 @pytest.mark.spec("MOD-23")
-def test_quick_calls_use_stand_in_settings_for_a_model_never_measured(tinker_home):
+def test_quick_calls_use_stand_in_settings_for_a_model_never_measured(fake_ollama, tinker_home):
     Config.save(**{"model": "m"})
     assert Models.quick() == ("m", {"num_ctx": STANDIN_SETTINGS["num_ctx"]}, None)
+
+
+@pytest.mark.spec("MOD-23")
+@pytest.mark.parametrize(
+    ("capabilities", "think"),
+    [(["completion", "thinking"], False), (["completion"], None), ([], None), (None, None)],
+)
+def test_quick_calls_turn_off_thinking_for_a_never_measured_thinking_model(
+    capabilities, think, fake_ollama, tinker_home
+):
+    fake_ollama.show("m", None if capabilities is None else {"capabilities": capabilities})
+    Config.save(**{"model": "m"})
+    assert Models.quick() == ("m", {"num_ctx": STANDIN_SETTINGS["num_ctx"]}, think)
+
+
+@pytest.mark.spec("MOD-23")
+def test_quick_calls_ask_no_capabilities_for_a_measured_model(measured_model, fake_ollama, tinker_home):
+    Models.quick()
+    assert fake_ollama.shown == []
 
 
 @pytest.mark.spec("DRM-3")

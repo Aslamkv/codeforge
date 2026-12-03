@@ -39,6 +39,7 @@ LAYERS = (
     "ranking",
     "memory.routes",
     "memory.housekeeping",
+    "lines",
     "skills",
     "chat.markup",
     "chat.console",

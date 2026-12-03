@@ -153,6 +153,18 @@ def test_probe_of_a_shell_function_finds_the_program_it_calls_past_shell_words(s
 
 
 @pytest.mark.spec("SKL-2")
+def test_findable_tells_a_taught_shell_or_path_name_from_one_nowhere(shell_world):
+    made_program(shell_world, "shrink", "sleep 5")
+    TaughtCommands.teach("tiny", "shrink -q")
+    assert [SkillLearner.findable(name) for name in ("shrink", "thumbs", "tiny", "nowhere")] == [
+        True,
+        True,
+        True,
+        False,
+    ]
+
+
+@pytest.mark.spec("SKL-2")
 def test_probe_of_an_unknown_name_stops(shell_world):
     with pytest.raises(SystemExit, match="nowhere"):
         SkillLearner.probe("nowhere")
@@ -228,6 +240,13 @@ def test_drafted_asks_once_with_the_skill_prompt_the_probe_and_purpose(monkeypat
     assert system == {"role": "system", "content": Prompts.SKILL_SYSTEM}
     for part in ("thumbs", "aliased to convert", "/usr/bin/convert", "usage: convert", "make a thumbnail"):
         assert part in user["content"]
+
+
+@pytest.mark.spec("SKL-2")
+def test_drafted_sends_no_purpose_line_without_a_purpose(monkeypatch):
+    asked = drafting(monkeypatch, draft_reply())
+    SkillLearner.drafted(made_probe(), "")
+    assert "Purpose:" not in asked[0][1]["content"]
 
 
 @pytest.mark.spec("SKL-2", "SKL-4")
@@ -482,6 +501,66 @@ def test_learned_trial_that_fails_saves_nothing_and_gives_what_it_printed(plain_
     result = SkillLearner.learned("broken", "")
     assert (result.ok, result.text) == (False, "broke\n")
     assert Skills.get("broken") is None
+
+
+@pytest.mark.spec("SKL-2")
+@pytest.mark.parametrize(
+    ("template", "trashing"),
+    [
+        ("rm -rf {dir}", "trash {dir}"),
+        ("cd {dir} && rm -f -- a b", "cd {dir} && trash a b"),
+        ("/bin/rm {a}", "trash {a}"),
+        ("make {a}; (rm -r out)", "make {a}; (trash out)"),
+        ("find . -name {a} -exec rm -f {} ;", "find . -name {a} -exec trash {} ;"),
+        ("echo rm {a}", "echo rm {a}"),
+        ("firm {a} | grep rm", "firm {a} | grep rm"),
+    ],
+)
+def test_skill_trashes_instead_of_rm_on_the_same_paths(template, trashing):
+    skill = made_skill(template=template, slots=[])
+    skill.trash_instead_of_rm()
+    assert skill.template == trashing
+
+
+@pytest.mark.spec("SKL-2", "SKL-5")
+def test_learned_tries_and_saves_the_template_trashing_instead_of_rm(plain_shell, monkeypatch):
+    template = 'trash() { echo trashed "$@"; }; rm -rf {name}'
+    learning_world(
+        monkeypatch,
+        made_skill("tidy", template=template, output="text", slots=[{"name": "name", "sample": "old"}]),
+    )
+    result = SkillLearner.learned("tidy", "tidy up")
+    assert (result.ok, result.text) == (True, "trashed old\n")
+    assert Skills.get("tidy").template == 'trash() { echo trashed "$@"; }; trash {name}'
+
+
+@pytest.mark.spec("SKL-2", "INS-3")
+@pytest.mark.parametrize(
+    ("template", "said"),
+    [
+        ("sudo rm {name}", "The skill's trial would run sudo trash old, which needs root"),
+        (
+            "dd if={name} of=disk.img",
+            "The skill's trial would run dd if=old of=disk.img, which cannot be undone",
+        ),
+        ("kill {name}", "The skill's trial would run kill old, which cannot be undone"),
+    ],
+)
+def test_learned_fails_before_the_trial_on_a_root_or_irreversible_line(
+    plain_shell, monkeypatch, template, said
+):
+    skill = made_skill("risky", template=template, output="text", slots=[{"name": "name", "sample": "old"}])
+    seen = learning_world(monkeypatch, skill)
+    with pytest.raises(SystemExit, match=said):
+        SkillLearner.learned("risky", "")
+    assert not any(step == "unload" for step, _ in seen)
+    assert Skills.get("risky") is None
+    assert not (plain_shell / "skills").exists() or not any((plain_shell / "skills").iterdir())
+
+
+@pytest.mark.spec("SKL-2")
+def test_skill_system_asks_for_trash_over_rm():
+    assert "`trash`" in Prompts.SKILL_SYSTEM and "`rm`" in Prompts.SKILL_SYSTEM
 
 
 @pytest.mark.spec("SKL-5", "PRJ-15")

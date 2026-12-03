@@ -552,11 +552,12 @@ exercise that was killed (or the computer restarted) goes on by itself.
 
 Turn a command of yours (an alias, a shell function, a program) into a skill Tinker runs for you. It finds out
 for itself how the command works (your shell, the program behind it, its `--help`), writes one fixed command
-line with slots for what changes, and tries it once on a sample in a folder of its own. A trial that fails
-saves nothing and shows what the command printed:
+line with slots for what changes, and tries it once on a sample in a folder of its own. The trial never deletes:
+an `rm` becomes `trash` first, and a line that would still do something irreversible, or needs root, is not
+learned. A trial that fails saves nothing and shows what the command printed:
 
 ```sh
-tinker skill learn mgen "generate an image from text"
+tinker skill learn mgen "generate an image from text"   # the purpose is optional
 tinker skill mgen a shark      # the words fill the slots in order, the last slot takes the rest
 tinker skill list              # the skills it knows
 tinker skill forget mgen       # asks first
@@ -568,8 +569,10 @@ terminal, the file is opened) or the text it printed. If the skill and the loade
 memory, the model is unloaded first. Learning a skill and running one are each a [job](#jobs-).
 
 In a chat, say it in your own words: "I have an alias mgen, use it to generate images from now on" learns
-it, and "generate an image of a shark" then runs it. "Learn mgen and use it to make a shark" does both: the use
-waits until the skill is learned, and is dropped (saying so) if learning fails.
+it, and "generate an image of a shark" then runs it. "Learn mgen and use it to make a shark", or "use mgen to
+make a shark" before mgen is a skill, does both: Tinker proposes it once ("I think you mean to learn mgen, then
+use it: …. Shall I?"), and one yes learns the skill and then uses it with no further question. If you say no or
+learning fails, the use is dropped with `⚠️ Not done: …`.
 
 ## Remember 💭
 

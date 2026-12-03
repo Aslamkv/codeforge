@@ -729,13 +729,21 @@ class Models:
     @staticmethod
     def quick():
         name = Config.get("model")
-        settings = (Models.settings(name) or STANDIN_SETTINGS) if name else {}
+        measured = Models.settings(name) if name else None
+        settings = measured or (STANDIN_SETTINGS if name else {})
         if not settings.get("num_ctx"):
             return None
         options = {"num_ctx": settings["num_ctx"]}
         if settings.get("num_batch"):
             options["num_batch"] = settings["num_batch"]
-        return QuickModel(name, options, False if settings.get("think") not in (None, False) else None)
+        thinks = (
+            settings.get("think") not in (None, False) if measured else Models.thinks_by_capabilities(name)
+        )
+        return QuickModel(name, options, False if thinks else None)
+
+    @staticmethod
+    def thinks_by_capabilities(name):
+        return "thinking" in (Ollama.capabilities(name) or [])
 
     @staticmethod
     def quick_prompt_chars(system):

@@ -520,7 +520,7 @@ class Prompts:
         "it is filled in. A file the line writes is never a slot: a file the line writes gets a fixed name "
         "in the template, as each run has a folder of its own (`shrink {source} small.jpg`, never "
         "`shrink {source} {target}`). The line calls the command; it never defines or repeats its body. "
-        "Give each slot a sample value fit for a first trial. The "
+        "To remove files the line uses `trash`, never `rm`. Give each slot a sample value fit for a first trial. The "
         'output is "files" when the line writes files, "text" when its result is what it prints. '
         "Reply with JSON only: "
         '{"template": "...", "slots": [{"name": "...", "sample": "..."}], "output": "files" or "text"}.'
@@ -1191,8 +1191,8 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         "`/learn` studies a topic, never a tool on this computer. `none` is only for wanting words alone, such as knowledge (`none` for "
         "`what is a black hole?`, never `/knowledge`, which browses what Tinker learned) or how to do "
         "something away from this computer (`none` for `how do I fold a fitted sheet?`). "
-        "Reply with only the command names, one per line, and nothing else, where only RAM means "
-        "`/system ram`, or `none`."
+        "A question about RAM alone is `/system ram`. "
+        "Reply with only the command names, one per line, or with `none` alone, never both."
         "\nThe commands, each with what it is for:\n{index}"
     )
 

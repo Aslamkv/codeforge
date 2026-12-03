@@ -7,6 +7,7 @@ lazy import subprocess
 lazy from pathlib import Path
 
 from ..jobs import calls_log
+from ..lines import LineRisk, RootRisk, UndoneRisk, commands
 from ..memory.memories import EPISODE_BOOKKEEPING, Memories, Scratchpad
 from ..settings import EPISODE_FOUND_CHARS
 from .markup import Markup, md
@@ -14,7 +15,7 @@ lazy from ..model.models import Models, OllamaError
 lazy from ..model.thinking import RequestReview
 lazy from ..prompts import Part, Prompts, Reply
 lazy from ..ranking import Embeddings, Retriever
-lazy from ..skills import SkillLearner
+lazy from ..skills import SKILL_HELP_CHARS, SkillLearner
 lazy from ..text import field
 
 COMMAND_NAMING_MAX_TOKENS = 300
@@ -43,8 +44,24 @@ ShellRun = namedtuple("ShellRun", "code output")
 Question = namedtuple(
     "Question",
     "runs cancels held wanted naming amends leaves follows",
-    defaults=(None, lambda: None, None, None, False, None, False, None),
+    defaults=(None, lambda cancel: None, None, None, False, None, False, None),
 )
+
+
+class Cancelled:
+    ROUTED_NOT_RUN = "🚫 _Not run_"
+
+    @staticmethod
+    def not_run(line):
+        return f"🚫 _Not run:_ `{line}`"
+
+
+class Replaced(Cancelled):
+    ROUTED_NOT_RUN = "🚫 _Not run: a newer question replaced it_"
+
+    @staticmethod
+    def not_run(line):
+        return f"{Cancelled.not_run(line)} _(a newer question replaced it)_"
 
 
 def names_a_command(line):
@@ -67,11 +84,6 @@ def thread_reply(episode):
 
 
 class Checked:
-    ROOT_VERBS = {"sudo", "su", "doas"}
-    UNDONE_VERBS = {"rm", "dd", "kill"}
-    UNDONE_FLAGS = {"git reset": {"--hard"}, "git push": {"--force", "-f"}, "chmod": {"-R"}}
-    OVERWRITES = {">", ">|"}
-    FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
     READ_ONLY_COMMANDS = frozenset(
         "ls du df stat wc cat head tail file sort uniq grep pwd find echo which date whoami uname tree"
         " basename dirname realpath readlink id true".split()
@@ -91,14 +103,9 @@ class Checked:
 
     @classmethod
     def of(cls, line, folder, known=()):
-        try:
-            commands = cls.commands(line)
-        except ValueError:
-            return UndoneLine(line)
-        if any(cls.is_root(words) for words in commands):
-            return RootLine(line)
-        if any(cls.is_undone(words, Path(folder)) for words in commands):
-            return UndoneLine(line)
+        risky = {RootRisk: RootLine, UndoneRisk: UndoneLine}.get(type(LineRisk.of(line, folder)))
+        if risky:
+            return risky(line)
         if not cls.read_only(line):
             return PlainLine(line)
         if cls.shaped_like(line, Path(folder), known):
@@ -113,10 +120,10 @@ class Checked:
     @classmethod
     def shape(cls, line, folder):
         try:
-            commands = cls.commands(line)
+            found = commands(line)
         except ValueError:
             return None
-        return [[word for word in words if not cls.is_path(word, folder)] for words in commands]
+        return [[word for word in words if not cls.is_path(word, folder)] for words in found]
 
     @staticmethod
     def is_path(word, folder):
@@ -127,10 +134,10 @@ class Checked:
         if "$(" in line or "`" in line:
             return False
         try:
-            commands = cls.commands(line)
+            found = commands(line)
         except ValueError:
             return False
-        return bool(commands) and all(cls.only_reads(words) for words in commands)
+        return bool(found) and all(cls.only_reads(words) for words in found)
 
     @classmethod
     def only_reads(cls, words):
@@ -177,47 +184,6 @@ class Checked:
                 operands.append(word)
         return len(operands) > 1
 
-    @staticmethod
-    def commands(line):
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        commands, words = [], []
-        for token in lexer:
-            if token and set(token) <= set(";&|()"):
-                commands.append(words)
-                words = []
-            else:
-                words.append(token)
-        return [words for words in [*commands, words] if words]
-
-    @classmethod
-    def is_root(cls, words):
-        verb = Path(words[0]).name
-        return verb in cls.ROOT_VERBS or (
-            verb == "osascript" and "with administrator privileges" in " ".join(words)
-        )
-
-    @classmethod
-    def is_undone(cls, words, folder):
-        verb = Path(words[0]).name
-        flagged = cls.UNDONE_FLAGS.get(" ".join([verb, *words[1:2]]), cls.UNDONE_FLAGS.get(verb, set()))
-        return (
-            verb in cls.UNDONE_VERBS
-            or bool(flagged & set(words))
-            or any(
-                word in cls.OVERWRITES and target != os.devnull and (folder / target).exists()
-                for word, target in zip(words, words[1:])
-            )
-            or (verb == "find" and cls.finds_to_undo(words[1:], folder))
-        )
-
-    @classmethod
-    def finds_to_undo(cls, arguments, folder):
-        return "-delete" in arguments or any(
-            word in cls.FIND_RUNS and cls.is_undone(arguments[at + 1 :], folder)
-            for at, word in enumerate(arguments[:-1])
-        )
-
 
 class RootLine(Checked):
     def offer(self, shell, channel, chat, proposed):
@@ -238,7 +204,7 @@ class PlainLine(Checked):
         return shell.proposal(proposed, self.undo_line(proposed))
 
     def undo(self, undo):
-        return undo
+        return undo if undo == CANT_BE_UNDONE or names_a_command(undo) else ""
 
     @staticmethod
     def undo_line(proposed):
@@ -362,7 +328,7 @@ class Shell:
     def confirm_question(self, channel, chat, proposed):
         return Question(
             runs=lambda: self.run(channel, chat, proposed),
-            cancels=lambda: self.drop(channel, chat, proposed),
+            cancels=lambda cancel: self.drop(channel, chat, proposed, cancel),
             held=proposed,
             follows=lambda text: self.follow_up(channel, chat, proposed, text),
         )
@@ -399,8 +365,8 @@ class Shell:
             return None
         return self.questions.answered(channel, chat).held
 
-    def drop(self, channel, chat, proposed):
-        channel.show(chat, proposed["shown"], f"🚫 _Not run:_ `{proposed['line']}`", done=True)
+    def drop(self, channel, chat, proposed, cancel=Cancelled):
+        channel.show(chat, proposed["shown"], cancel.not_run(proposed["line"]), done=True)
 
     @staticmethod
     def kept(chat, proposed, code, output):
@@ -476,7 +442,13 @@ def in_shell(shell, line, folder, given=None):
 
 
 def thread_text(thread):
-    return "\n\n".join(f"{turn['said']}: {turn['text'][:EPISODE_FOUND_CHARS]}" for turn in thread)
+    return "\n\n".join(f"{turn['said']}: {turn_cut(turn)}" for turn in thread)
+
+
+def turn_cut(turn):
+    if turn["said"] == "probe":
+        return turn["text"]
+    return turn["text"][:EPISODE_FOUND_CHARS]
 
 
 def probed(thread, recalled):
@@ -498,9 +470,17 @@ def is_own_program(word):
 
 def probe_text(name):
     try:
-        return SkillLearner.found(SkillLearner.probe(name))
+        probe = SkillLearner.probe(name)
     except SystemExit:
         return ""
+    return f"Program: {name}\nHelp:\n{help_cut(probe.help) or 'none'}"
+
+
+def help_cut(help_text):
+    if len(help_text) <= SKILL_HELP_CHARS:
+        return help_text
+    line_start = help_text.rfind("\n", 0, SKILL_HELP_CHARS + 1)
+    return help_text[:line_start] if line_start > 0 else help_text[:SKILL_HELP_CHARS]
 
 
 def touched_paths(data):

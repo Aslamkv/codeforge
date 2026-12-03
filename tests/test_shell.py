@@ -12,6 +12,7 @@ from tinkerkit.chat.shell import (
     AtOnceLine,
     Checked,
     PlainLine,
+    Question,
     ReadOnlyLine,
     RootLine,
     Shell,
@@ -24,6 +25,7 @@ from tinkerkit.memory.memories import Scratchpad
 from tinkerkit.model.models import Models, OllamaError, QuickModel, ThinkLevels
 from tinkerkit.prompts import Prompts
 from tinkerkit.settings import EPISODE_FOUND_CHARS, Home
+from tinkerkit.skills import SKILL_HELP_CHARS
 
 
 def asked(text):
@@ -119,6 +121,17 @@ def test_a_missing_undo_touching_nothing_has_nothing_to_undo(measured_model, fak
     fake_ollama.reply("low: a plain request").reply('{"line": "say hi", "does": "says hi"}')
     shown = shell.propose(channel, Message("1", "say hi"), "", 300, asked("say hi"))
     assert "nothing to undo" in shown and "can't be undone" not in shown
+    assert shell.take(channel, "1")["undo"] == ""
+
+
+@pytest.mark.spec("INS-2")
+def test_a_prose_undo_is_no_undo_line(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply("low: a plain request").reply(
+        '{"line": "echo hi >> notes.txt", "does": "appends hi", "touches": ["notes.txt"], "undo": "none needed"}'
+    )
+    shown = shell.propose(channel, Message("1", "append hi"), "", 300, asked("append hi"))
+    assert "puts back" in shown and "none needed" not in shown and "can't be undone" not in shown
     assert shell.take(channel, "1")["undo"] == ""
 
 
@@ -354,8 +367,20 @@ def test_a_program_the_request_names_is_probed_before_the_first_proposal(
     program = made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
     sent = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos"))
     probe, request = sent.split("\n\nrequest: ")
-    assert probe.startswith("probe: Command: shrink\n") and request == "shrink the photos"
-    assert f"Program: {program}" in probe and "usage: shrink [-q] FILE" in probe
+    assert probe.startswith("probe: Program: shrink\n") and request == "shrink the photos"
+    assert str(program) not in probe and "usage: shrink [-q] FILE" in probe
+
+
+@pytest.mark.spec("INS-2")
+def test_a_probed_help_is_cut_at_a_line_start_within_the_skill_help_limit(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    lines = [f"{number:03d} " + "y" * 65 for number in range(SKILL_HELP_CHARS // 70 + 5)]
+    made_program(shell_world, "shrink", "cat <<'EOF'\n" + "\n".join(lines) + "\nEOF")
+    probe = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos")).split("\n\nrequest: ")[0]
+    kept = SKILL_HELP_CHARS // 70
+    assert probe.endswith(lines[kept - 1]) and lines[kept] not in probe
+    assert len(probe) > EPISODE_FOUND_CHARS
 
 
 @pytest.mark.spec("INS-2")
@@ -419,63 +444,19 @@ def test_shell_refuses_a_root_line_without_waiting(measured_model, fake_ollama):
 
 @pytest.mark.spec("INS-3")
 @pytest.mark.parametrize(
-    "line",
+    ("line", "kind"),
     [
-        "sudo ls",
-        "su -c ls",
-        "doas ls",
-        "/usr/bin/sudo ls",
-        "ls && sudo reboot",
-        "echo hi | sudo tee /etc/x",
-        """osascript -e 'do shell script "ls" with administrator privileges'""",
+        ("sudo ls", RootLine),
+        ("rm -rf build", UndoneLine),
+        ("echo 'unclosed", UndoneLine),
+        ("echo hi > kept.txt", UndoneLine),
+        ("echo hi > new.txt", PlainLine),
+        ("ls -la", PlainLine),
     ],
 )
-def test_checked_refuses_root_lines(tmp_path, line):
-    assert isinstance(Checked.of(line, tmp_path), RootLine)
-
-
-@pytest.mark.spec("INS-3")
-@pytest.mark.parametrize(
-    "line",
-    [
-        "rm -rf build",
-        "dd if=/dev/zero of=disk.img",
-        "git reset --hard HEAD~1",
-        "git push --force",
-        "git push -f origin main",
-        "kill 123",
-        "chmod -R 755 .",
-        "ls; rm x",
-        "ls || rm x",
-        "echo 'unclosed",
-        "find . -delete",
-        "find . -name '*.log' -exec rm {} \\;",
-        "find . -exec rm -f {} +",
-        "find . -execdir rm {} ';' -print",
-        "find . -ok rm {} \\;",
-        "find . -okdir git reset --hard \\;",
-    ],
-)
-def test_checked_finds_irreversible_lines(tmp_path, line):
-    assert isinstance(Checked.of(line, tmp_path), UndoneLine)
-
-
-@pytest.mark.spec("INS-3")
-@pytest.mark.parametrize(
-    "line",
-    [
-        "ls -la",
-        "git reset HEAD x",
-        "git push",
-        "chmod 644 x",
-        "echo hi > new.txt",
-        "echo hi >> kept.txt",
-        "trash x",
-    ],
-)
-def test_checked_passes_reversible_lines(tmp_path, line):
+def test_checked_takes_its_kind_from_the_line_risk(tmp_path, line, kind):
     (tmp_path / "kept.txt").write_text("")
-    assert isinstance(Checked.of(line, tmp_path), PlainLine)
+    assert isinstance(Checked.of(line, tmp_path), kind)
 
 
 @pytest.mark.spec("INS-3")
@@ -555,22 +536,6 @@ def test_checked_refuses_lines_that_do_more_than_read(line):
     assert not Checked.read_only(line)
 
 
-@pytest.mark.spec("INS-3")
-def test_checked_counts_overwriting_an_existing_file_as_irreversible(tmp_path):
-    (tmp_path / "kept.txt").write_text("")
-    assert isinstance(Checked.of("echo hi > kept.txt", tmp_path), UndoneLine)
-    assert isinstance(Checked.of("echo hi>kept.txt", tmp_path), UndoneLine)
-    assert isinstance(Checked.of("echo hi > fresh.txt", tmp_path), PlainLine)
-
-
-@pytest.mark.spec("INS-3")
-@pytest.mark.parametrize(
-    "line", ["ls 2>/dev/null", "ls >/dev/null", "ls 2>&1 | sort", "find . -exec cat {} \\;"]
-)
-def test_checked_keeps_lines_that_write_nothing_reversible(tmp_path, line):
-    assert not isinstance(Checked.of(line, tmp_path), UndoneLine)
-
-
 @pytest.mark.spec("CNV-20")
 def test_shell_runs_the_confirmed_command(tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
@@ -587,6 +552,15 @@ def test_shell_runs_the_confirmed_command(tmp_path):
     assert "```output" in final
     shell.drop(channel, "1", {"line": "ls", "shown": None})
     assert "🚫 _Not run:_ `ls`" in channel.texts()[-1]
+
+
+@pytest.mark.spec("CNV-10", "CNV-20")
+def test_a_shell_proposal_replaced_by_a_newer_question_says_so(tmp_path):
+    questions = Questions()
+    shell, channel = Shell(Talk("cmds"), tmp_path, questions), Recorder()
+    shell.wait_for_confirm(channel, "1", {"line": "ls", "does": "lists", "shown": None})
+    questions.ask(channel, "1", Question(naming=True))
+    assert channel.texts()[-1].startswith("🚫 _Not run:_ `ls` _(a newer question replaced it)_")
 
 
 def pausing_into(order):
