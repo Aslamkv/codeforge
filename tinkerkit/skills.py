@@ -25,8 +25,10 @@ SKILL_MEMORY_SAMPLE_SECONDS = 0.5
 SKILL_HELP_CHARS = 4000
 SKILL_DRAFT_TOKENS = 800
 SKILL_OUTPUTS = ("files", "text")
+SKILL_UNREADABLE = "The model's reply for the skill could not be read"
 SLOT_RE = re.compile(r"\{(\w+)\}")
 DOLLAR_SLOT_RE = re.compile(r'(?P<quote>")?\$(?P<brace>\{)?(?P<name>\w+)(?(brace)\})(?(quote)")')
+QUOTED_SLOT_RE = re.compile(r"""(?P<quote>["'])\{(?P<name>\w+)\}(?P=quote)""")
 RM_RE = re.compile(
     r"(?P<lead>(?:^|[;&|(\n]|\s-exec(?:dir)?\s)\s*(?:(?:sudo|doas)\s+)?)(?:[\w./~-]*/)?rm(?:\s+-\S*)*(?=\s|$)"
 )
@@ -59,7 +61,9 @@ class Skill:
         names = [slot["name"] for slot in self.slots]
         if names and len(words) > len(names):
             words = [*words[: len(names) - 1], " ".join(words[len(names) - 1 :])]
-        return dict(zip(names, words))
+        left_over = self.slots[: len(names) - len(words)]
+        samples = {slot["name"]: slot["sample"] for slot in left_over if slot["sample"]}
+        return samples | dict(zip(names[len(left_over) :], words))
 
     def samples(self):
         return {slot["name"]: slot["sample"] for slot in self.slots}
@@ -237,23 +241,45 @@ class SkillLearner:
 
     @staticmethod
     def drafted(probe, purpose):
-        return SkillDraft(SkillLearner.asked(probe, purpose)).skill(probe.name, purpose)
+        messages = SkillLearner.opening(probe, purpose)
+        reply = SkillLearner.asked(messages)
+        draft = SkillDraft(SkillLearner.read(reply))
+        try:
+            return draft.skill(probe.name, purpose)
+        except SystemExit as failure:
+            return SkillLearner.redrafted(messages, reply, failure).skill(probe.name, purpose)
 
     @staticmethod
-    def asked(probe, purpose):
+    def opening(probe, purpose):
+        return [
+            {"role": "system", "content": Prompts.SKILL_SYSTEM},
+            {"role": "user", "content": SkillLearner.described(probe, purpose)},
+        ]
+
+    @staticmethod
+    def redrafted(messages, reply, failure):
+        again = [
+            *messages,
+            {"role": "assistant", "content": reply},
+            {"role": "user", "content": Prompts.SKILL_REDRAFT.format(failure=failure)},
+        ]
+        return SkillDraft(SkillLearner.read(SkillLearner.asked(again)))
+
+    @staticmethod
+    def asked(messages):
         if not Models.quick():
             raise SystemExit("No model is set up, so the skill cannot be learned")
         try:
-            reply = Models.quick_reply(
-                [
-                    {"role": "system", "content": Prompts.SKILL_SYSTEM},
-                    {"role": "user", "content": SkillLearner.described(probe, purpose)},
-                ],
-                SKILL_DRAFT_TOKENS,
-            )
+            return Models.quick_reply(messages, SKILL_DRAFT_TOKENS)
+        except OllamaError:
+            raise SystemExit(SKILL_UNREADABLE) from None
+
+    @staticmethod
+    def read(reply):
+        try:
             return Reply(reply).json()
-        except OllamaError, ValueError:
-            raise SystemExit("The model's reply for the skill could not be read") from None
+        except ValueError:
+            raise SystemExit(SKILL_UNREADABLE) from None
 
     @staticmethod
     def described(probe, purpose):
@@ -367,9 +393,11 @@ class SkillDraft:
 
     def braced(self, template):
         names = {self.slot(entry)["name"] for entry in self.listed_slots()}
-        return DOLLAR_SLOT_RE.sub(
-            lambda form: f"{{{form['name']}}}" if form["name"] in names else form[0], template
-        )
+
+        def bare(form):
+            return f"{{{form['name']}}}" if form["name"] in names else form[0]
+
+        return QUOTED_SLOT_RE.sub(bare, DOLLAR_SLOT_RE.sub(bare, template))
 
     def slots(self, template):
         slots = [self.slot(entry) for entry in self.listed_slots()]
@@ -391,7 +419,10 @@ class SkillDraft:
     def slot(entry):
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not entry["name"]:
             raise SystemExit("A slot of the skill has no name")
-        return {"name": entry["name"], "sample": str(entry.get("sample", ""))}
+        sample = str(entry.get("sample", ""))
+        if not sample.strip():
+            raise SystemExit(f"The slot {entry['name']} has no sample value")
+        return {"name": entry["name"], "sample": sample}
 
     def output(self):
         output = self.reply.get("output")

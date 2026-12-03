@@ -526,9 +526,19 @@ def test_the_fill_prompt_acts_with_options_filled_and_never_invents_required_wor
 
 
 @pytest.mark.spec("CNV-18", "SKL-6")
-def test_the_fill_prompt_quotes_a_several_word_value_for_a_slot_that_is_not_the_last():
+def test_the_fill_prompt_quotes_every_several_word_slot_value():
     fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen {prompt}", state="")
-    assert "several words for a skill's slot that is not its last is quoted" in fill
+    assert "and a value of several words is quoted." in fill
+    assert "not its last" not in fill
+
+
+@pytest.mark.spec("CNV-18", "SKL-6")
+def test_the_fill_prompt_gives_one_value_for_each_slot_in_order_the_unsaid_ones_their_samples():
+    fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen {prompt} {image}", state="")
+    assert (
+        "a skill's line gives one value for each of its slots, in the slots' order, "
+        "a slot their words do not fill taking its sample"
+    ) in fill
 
 
 @pytest.mark.spec("CNV-18", "SKL-6")
@@ -539,7 +549,7 @@ def test_the_fill_prompt_shows_a_skill_learned_and_a_skill_used_as_separate_exam
         '"I have an alias mgen, use it to generate images from now on"'
     ) in fill
     assert (
-        '`/skill mgen a shark` for "generate an image of a shark" once mgen is a skill '
+        '`/skill mgen "a shark"` for "generate an image of a shark" once mgen is a skill '
         "(two separate examples, never one reply of both lines), "
         '`/help skill` for "how do I learn a skill?"'
     ) in fill

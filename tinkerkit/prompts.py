@@ -520,11 +520,15 @@ class Prompts:
         "it is filled in. A file the line writes is never a slot: a file the line writes gets a fixed name "
         "in the template, as each run has a folder of its own (`shrink {source} small.jpg`, never "
         "`shrink {source} {target}`). The line calls the command; it never defines or repeats its body. "
-        "To remove files the line uses `trash`, never `rm`. Give each slot a sample value fit for a first trial. The "
+        "To remove files the line uses `trash`, never `rm`. Leave out the optional arguments the purpose does "
+        'not need, a mode or option with a default among them, and write no empty argument (`""`). '
+        "Give each slot a sample value fit for a first trial, which runs in an empty folder of its "
+        "own: no sample names a file that must already be there. The "
         'output is "files" when the line writes files, "text" when its result is what it prints. '
         "Reply with JSON only: "
         '{"template": "...", "slots": [{"name": "...", "sample": "..."}], "output": "files" or "text"}.'
     )
+    SKILL_REDRAFT = "That draft cannot be used: {failure}. Reply with the whole draft again, fixed, in the same JSON form."
     SAME_CASES = (
         "Several similar cases (every line, every unit, each row of a table) are built from the values "
         "the criterion names, with a loop or a small helper, never written out by hand one by one: a long "
@@ -1413,10 +1417,11 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         'check tells, reply with only that check\'s line (`/system battery` for "am I charged?"); when '
         "they ask for several, reply with one command per line (`/system time` then `/system date` for "
         '"time and date"), never joined by words; `/skill learn mgen "generate an image from text"` alone '
-        'for "I have an alias mgen, use it to generate images from now on", `/skill mgen a shark` for '
+        'for "I have an alias mgen, use it to generate images from now on", `/skill mgen "a shark"` for '
         '"generate an image of a shark" once mgen is a skill (two separate examples, never one reply of '
-        'both lines), `/help skill` for "how do I learn a skill?"; a value of several words for a skill\'s slot that is not '
-        "its last is quoted.{state}"
+        'both lines), `/help skill` for "how do I learn a skill?"; a skill\'s line gives one value for each '
+        "of its slots, in the slots' order, a slot their words do not fill taking its sample, and a value of "
+        "several words is quoted.{state}"
     )
 
     COMMAND_SYSTEM = (

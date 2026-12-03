@@ -554,7 +554,8 @@ Turn a command of yours (an alias, a shell function, a program) into a skill Tin
 for itself how the command works (your shell, the program behind it, its `--help`), writes one fixed command
 line with slots for what changes, and tries it once on a sample in a folder of its own. The trial never deletes:
 an `rm` becomes `trash` first, and a line that would still do something irreversible, or needs root, is not
-learned. A trial that fails saves nothing and shows what the command printed:
+learned. A trial that fails saves nothing and shows what the command printed. With fewer words than slots, the
+words fill the last slots and the first ones keep their samples:
 
 ```sh
 tinker skill learn mgen "generate an image from text"   # the purpose is optional

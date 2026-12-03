@@ -1790,12 +1790,13 @@ def test_a_routed_skill_learn_is_proposed_as_learning_it(desk, monkeypatch, line
             "I think you mean to learn mgen: make thumbs, then use it: {use}. Shall I?",
         ),
         ("/skill learn mgen", "I think you mean to learn mgen, then use it: {use}. Shall I?"),
+        ("/skill learn mgen '{use}'", "I think you mean to learn mgen, then use it: {use}. Shall I?"),
     ],
 )
 def test_a_learn_and_use_plan_is_one_proposal_naming_its_use(desk, monkeypatch, line, shown):
     holding_use(desk[0], desk[1])
     shown = shown.format(use=HELD_USE)
-    assert proposal_for(desk, monkeypatch, line) == shown
+    assert proposal_for(desk, monkeypatch, line.format(use=HELD_USE)) == shown
     assert [text for text in desk[1].texts() if "Shall I?" in text] == [shown]
 
 
@@ -2911,7 +2912,7 @@ def test_a_skill_fill_naming_a_findable_tool_not_stored_becomes_the_learn_plan_h
         Recorder(),
         Message("1", "use mgen tool to create the image of a cat"),
     )
-    assert talk.reply(channel, message) == "/skill learn mgen"
+    assert talk.reply(channel, message) == "/skill learn mgen 'use mgen tool to create the image of a cat'"
     held = talk.held_use(channel, "1")
     assert (held.message, held.name, held.with_learn) == (message, "mgen", False)
     assert channel.texts() == []
@@ -2954,8 +2955,31 @@ def test_a_skill_and_instruct_route_filled_with_a_findable_tool_holds_the_use_on
     findable_only(monkeypatch, "mgen")
     fake_ollama.reply("/skill\n/instruct").reply("/skill mgen a shark")
     talk, channel = Talk("task"), Recorder()
-    assert talk.reply(channel, Message("1", "draw a shark with mgen")) == "/skill learn mgen"
+    assert (
+        talk.reply(channel, Message("1", "draw a shark with mgen"))
+        == "/skill learn mgen 'draw a shark with mgen'"
+    )
     assert talk.held_use(channel, "1").name == "mgen"
+    assert channel.texts() == []
+
+
+@pytest.mark.spec("CNV-18", "SKL-2")
+def test_a_plan_learn_with_no_purpose_learns_for_the_held_use(measured_model, fake_ollama):
+    fake_ollama.reply("/skill\n/instruct").reply("/skill learn mgen")
+    talk, channel = Talk("task"), Recorder()
+    reply = talk.reply(channel, Message("1", "learn mgen and draw Bob's shark"))
+    assert reply == "/skill learn mgen 'learn mgen and draw Bob'\"'\"'s shark'"
+    assert desk_module.command_words(reply)[2:] == ["mgen", "learn mgen and draw Bob's shark"]
+    assert talk.held_use(channel, "1").name == "mgen"
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_plan_leaves_out_the_use_line_of_the_skill_it_learns(measured_model, fake_ollama):
+    fake_ollama.reply("/skill\n/instruct").reply('/skill learn mgen "draw images"\n/skill mgen "a dog"')
+    talk, channel = Talk("task"), Recorder()
+    reply = talk.reply(channel, Message("1", "use mgen to draw a dog"))
+    assert reply == '/skill learn mgen "draw images"'
+    assert talk.held_use(channel, "1").message.text == "use mgen to draw a dog"
     assert channel.texts() == []
 
 
@@ -3016,7 +3040,7 @@ def test_the_fill_after_a_learn_names_the_stored_skill_with_its_template_and_slo
     learn_ended(desk, channel, monkeypatch, ["skill", "learn", "mgen", "generate an image"])
     wait_until(lambda: ran)
     fill = system_of(fake_ollama.calls[-1])
-    assert "- `/skill mgen WORDS` make a thumbnail" in fill
+    assert "- `/skill mgen a.png 64x64` make a thumbnail" in fill
     assert "  template: convert {source} -resize {size} {target}" in fill
     assert "  slots: source (e.g. a.png), size (e.g. 64x64)" in fill
 
@@ -3196,11 +3220,20 @@ def test_a_reply_naming_a_known_skill_goes_to_the_fill_call_with_its_template_an
     assert desk_module.named_commands("/skill ghost") == ["skill"]
     assert desk_module.takes_words("skill thumbs")
     assert desk_module.command_details(["skill thumbs"]).splitlines() == [
-        "- `/skill thumbs WORDS` make a thumbnail",
+        "- `/skill thumbs a.png 64x64` make a thumbnail",
         "  template: convert {source} -resize {size} {target}",
         "  slots: source (e.g. a.png), size (e.g. 64x64)",
     ]
     assert desk_module.ChatState(None).for_commands(["skill thumbs"]) == ""
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_skill_named_to_the_fill_shows_its_several_word_samples_shell_quoted():
+    Skills.put(
+        made_skill("mgen", slots=[{"name": "mode", "sample": "quick"}, {"name": "prompt", "sample": "a cat"}])
+    )
+    [use, *_] = desk_module.command_details(["skill mgen"]).splitlines()
+    assert use == "- `/skill mgen quick 'a cat'` make a thumbnail"
 
 
 @pytest.mark.spec("CNV-22")

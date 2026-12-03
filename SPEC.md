@@ -1124,10 +1124,15 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   (`SKILL_SYSTEM`) turns what was found and the purpose (a `Purpose:` line only when one is given) into the
   template, its slots (each a name and a
   sample value) and the output kind. A file the line writes gets a fixed name in the template, not a slot, as
-  each run has a folder of its own (**SKL-4**). A slot the template writes as `$name`, `${name}` or `"$name"`,
-  where name is one of the reply's slots, is read as `{name}`; other `$` words, such as `$HOME`, stay as
-  written. A reply with no template, or with a slot the template does not hold,
-  fails the learn. `SKILL_SYSTEM` asks for `trash` over `rm`. Before the trial (**SKL-5**) the template, its sample
+  each run has a folder of its own (**SKL-4**). A slot the template writes as `$name`, `${name}`, `"$name"`,
+  `"{name}"` or `'{name}'`, where name is one of the reply's slots, is read as `{name}`; other `$` words, such as `$HOME`, stay as
+  written. A reply that fails these checks (no template, a slot the template does not hold, a template slot with
+  no slot, a slot with no name or no sample value, an output neither `files` nor `text`) is asked for once more in the same
+  conversation: the model is given its reply and why it failed (`SKILL_REDRAFT`). A second such reply fails the
+  learn, saying why. `SKILL_SYSTEM` asks for `trash` over `rm`, and says the trial runs in an empty folder of its
+  own: no sample value names a file that must already be there, and the template leaves out the optional
+  arguments the purpose does not need, a mode or option with a default among them, and holds no empty argument
+  (`""`). Before the trial (**SKL-5**) the template, its sample
   values put in, is checked as a proposed line is (**INS-3**): each `rm` becomes `trash` on the same paths, its flags
   dropped, so that someone checks later whether those files are worth deleting; a root line, or one still
   irreversible, fails the learn before the trial, saying what the line would do and why. No trial runs anything
@@ -1151,7 +1156,8 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   A trial that works saves the skill `proven` with its peak memory and shows its output; one that fails saves
   nothing and shows what the run printed. Learning a name again replaces its skill.
 - **SKL-6** `skill NAME WORDS` (a job) fills the slots from the words in order, one word each, the last slot
-  taking all the words left, and runs the skill with no question first: the person taught it. When the
+  taking all the words left; with fewer words than slots, the words fill the last slots and each first slot
+  left over takes its sample, when it has one. It runs the skill with no question first: the person taught it. When the
   skill's peak memory and the loaded model do not both fit in the computer's RAM, the model is unloaded first.
   The use is added to the skill's history, and the job's ending carries the files, or the text, as labelled
   details (`File` for each file, `Printed` for each line of text). An unknown
@@ -1389,7 +1395,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   but kept as no episode (**REM-1**). A named command that takes no
   words runs at once, and a named `/instruct` runs at once as `/instruct MESSAGE`, the message as sent, but when
   `/skill` is named too: then only `/skill` is filled, and a `/skill learn NAME [PURPOSE]` line it gives is a
-  learn-and-use plan, `/instruct MESSAGE`, the use, being held. A plan is proposed once (**RTE-6**), and one yes runs
+  learn-and-use plan, `/instruct MESSAGE`, the use, being held; a plan's learn with no PURPOSE takes MESSAGE as its
+  purpose (**SKL-2**), so the skill is learned for that use, and a `/skill NAME …` line it gives for a NAME it
+  learns is left out, as the held use is that use. A plan is proposed once (**RTE-6**), and one yes runs
   the learn (a job, **SKL-2**) and then the use with no question more: a learn that stores the skill fills the use
   against it and runs the reply's `/skill NAME …` lines at once; with none left, `/instruct MESSAGE` runs, its line
   proposed as a typed one's is (**INS-2**). The held use belongs to the chat, one per chat: first to its waiting
@@ -1401,14 +1409,15 @@ The terminal and the chats are one conversation: the same commands, the same ans
   command's synopses and descriptions, and only the state those commands use: the channels and whether
   Tinker listens on each for `channel`, the model in use for `model`, what runs and waits for the job
   commands, the plan that waits for `confirm`, `amend` and `rename`, and the known projects (`@ID`, folder,
-  task) for a command taking `@PROJECT`, and for a skill named its template and slots. It replies with only the command lines, options filled from the
+  task) for a command taking `@PROJECT`, and for a skill named a sample use (`/skill NAME` and its slots' samples in order, each shell-quoted, in place of `WORDS`), its template and slots. It replies with only the command lines, options filled from the
   person's words (`/clear chat` for `wipe the chat`, `/channel add --kind telegram --name jarvis` for `add a
   telegram channel called jarvis`); for what a `system` check tells (**SYS-1**), only that check's line
   (`/system battery` for `am I charged?`); one command per line when several are asked for (`/system time`
   and `/system date` for `time and date`); `/skill learn mgen "generate an image from text"` alone for `I have an
-  alias mgen, use it to generate images from now on`, `/skill mgen a shark` for `generate an image of a shark`
+  alias mgen, use it to generate images from now on`, `/skill mgen "a shark"` for `generate an image of a shark`
   once mgen is a skill (two separate examples, never one reply of both lines), `/help skill` for `how do I learn
-  a skill?`; a value of several words for a skill's slot that is not its last is quoted. Words a
+  a skill?`; a skill's line gives one value for each of its slots, in the slots' order, a slot the person's words
+  do not fill taking its sample, and a value of several words is quoted. Words a
   command requires that the person did not give are asked for (**CNV-11**), never invented; a request that
   could mean two things gets one question back, and one that is fairly clear is acted on at once. A fill reply
   keeps only its lines that start with `/` and that `command_of` gives a command (or skill) for that the route
@@ -1989,7 +1998,7 @@ model.
   the `skill` command: "I think you mean NAME: PURPOSE (VALUES). Shall I?", NAME the skill's name and PURPOSE
   its purpose; a `/skill learn NAME PURPOSE` line is "I think you mean to learn NAME: PURPOSE. Shall I?", and a
   learn-and-use plan (**CNV-18**) is one proposal that names its use too: "I think you mean to learn NAME: PURPOSE,
-  then use it: MESSAGE. Shall I?" (with no PURPOSE, "I think you mean to learn NAME, then use it: MESSAGE. Shall
+  then use it: MESSAGE. Shall I?" (with PURPOSE MESSAGE itself, "I think you mean to learn NAME, then use it: MESSAGE. Shall
   I?"); a Telegram chat gets buttons ✅ Yes (`/confirm`) and ❌ No
   (`/cancel`). The chat then waits for the answer (`WaitingRoute`). Yes (or a yes in words, **CNV-10**) runs the
   line; no shows `🚫 Not run`; any other plain message is an amend: the model routes again with the original message, the proposal and the amend, and its

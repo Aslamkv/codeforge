@@ -2433,9 +2433,11 @@ def routed_proposal(line, held=None):
 
 
 def learn_proposal(line, held):
-    name, *purpose = command_words(line)[2:]
+    name, *words = command_words(line)[2:]
+    purpose = " ".join(words)
     used = f", then use it: {held.message.text}" if held else ""
-    return f"I think you mean to learn {proposed_name(name, ' '.join(purpose))}{used}. Shall I?"
+    shown = name if held and purpose == held.message.text else proposed_name(name, purpose)
+    return f"I think you mean to learn {shown}{used}. Shall I?"
 
 
 def used_skill(words):
@@ -2877,7 +2879,7 @@ class Talk:
             return instruct_line(message)
         for name in learned_names(lines)[:1]:
             self.hold_use(channel, message, name)
-        return self.resolved(channel, message, lines)
+        return self.resolved(channel, message, learning_for_use(without_learned_uses(lines), message))
 
     def resolved(self, channel, message, lines):
         return "\n".join(self.resolved_line(channel, message, line) for line in lines.splitlines())
@@ -2889,7 +2891,7 @@ class Talk:
         name = skill_named(bare)
         if name and Skills.get(name) is None and SkillLearner.findable(name):
             self.hold_use(channel, message, name)
-            return f"/skill learn {name}"
+            return learn_for_use_line(name, message)
         return line
 
     def hold_use(self, channel, message, name):
@@ -3128,8 +3130,9 @@ def details_of(name):
 
 def skill_details(skill):
     slots = ", ".join(f"{slot['name']} (e.g. {slot['sample']})" for slot in skill.slots)
+    sample_use = " ".join(["/skill", skill.name, *(shlex.quote(slot["sample"]) for slot in skill.slots)])
     return [
-        f"- `/skill {skill.name} WORDS` {skill.purpose}",
+        f"- `{sample_use}` {skill.purpose}",
         f"  template: {skill.template}",
         f"  slots: {slots or 'none'}",
     ]
@@ -3206,6 +3209,25 @@ def instruct_line(message):
 def learned_names(lines):
     learns = (bare_line(line).split() for line in lines.splitlines())
     return [words[2] for words in learns if words[1:2] == ["learn"] and len(words) > 2]
+
+
+def without_learned_uses(lines):
+    learned = set(learned_names(lines))
+    return "\n".join(line for line in lines.splitlines() if skill_named(bare_line(line)) not in learned)
+
+
+def learning_for_use(lines, message):
+    return "\n".join(learn_with_purpose(line, message) for line in lines.splitlines())
+
+
+def learn_with_purpose(line, message):
+    words = bare_line(line).split()
+    without_purpose = words[1:2] == ["learn"] and len(words) == 3
+    return learn_for_use_line(words[2], message) if without_purpose else line
+
+
+def learn_for_use_line(name, message):
+    return f"/skill learn {name} {shlex.quote(message.text)}"
 
 
 def learning_skill(arguments):

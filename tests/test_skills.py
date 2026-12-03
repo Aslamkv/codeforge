@@ -13,7 +13,7 @@ from tinkerkit.build.project import TrackedWork
 from tinkerkit.model.models import LoadedModel, Models
 from tinkerkit.prompts import Prompts
 from tinkerkit.settings import Home
-from tinkerkit.skills import Probe, Skill, SkillLearner, SkillRun, Skills
+from tinkerkit.skills import Probe, Skill, SkillDraft, SkillLearner, SkillRun, Skills
 from tinkerkit.workspace import TaughtCommands
 
 
@@ -203,8 +203,9 @@ def draft_reply(**changes):
     return reply | changes
 
 
-def drafting(monkeypatch, reply):
-    return quick_model_replying(monkeypatch, lambda messages: json.dumps(reply))
+def drafting(monkeypatch, *replies):
+    texts = [json.dumps(reply) for reply in replies]
+    return quick_model_replying(monkeypatch, lambda messages: texts.pop(0) if len(texts) > 1 else texts[0])
 
 
 @pytest.mark.spec("SKL-2")
@@ -229,10 +230,17 @@ def drafted_template(monkeypatch, template, slot_names):
 
 
 @pytest.mark.spec("SKL-2")
-@pytest.mark.parametrize("form", ['"$prompt"', "${prompt}", "$prompt"])
+@pytest.mark.parametrize("form", ['"$prompt"', "${prompt}", "$prompt", '"{prompt}"', "'{prompt}'"])
 def test_drafted_reads_a_dollar_slot_as_a_braced_slot(monkeypatch, form):
     template = drafted_template(monkeypatch, f"say {form} now", ["prompt"])
     assert template == "say {prompt} now"
+
+
+@pytest.mark.spec("SKL-2")
+def test_braced_keeps_a_quoted_marker_that_is_not_a_slot():
+    draft = SkillDraft({"slots": [{"name": "prompt", "sample": "x"}]})
+    template = draft.braced('say "{prompt}" to \'{word}\' and "{}"')
+    assert template == "say {prompt} to '{word}' and \"{}\""
 
 
 @pytest.mark.spec("SKL-2")
@@ -291,12 +299,33 @@ def test_drafted_cuts_long_help(monkeypatch):
         ({"slots": [{"name": "source", "sample": "a.png"}]}, "size"),
         ({"slots": draft_reply()["slots"] + [{"name": "width", "sample": "64"}]}, "width"),
         ({"slots": [{"sample": "a.png"}]}, "slot"),
+        (
+            {"slots": [{"name": "source", "sample": "a.png"}, {"name": "size", "sample": " "}]},
+            "size has no sample",
+        ),
+        ({"slots": [{"name": "source", "sample": "a.png"}, {"name": "size"}]}, "size has no sample"),
     ],
 )
 def test_drafted_fails_on_a_bad_reply(monkeypatch, changes, says):
-    drafting(monkeypatch, draft_reply(**changes))
+    asked = drafting(monkeypatch, draft_reply(**changes))
     with pytest.raises(SystemExit, match=says):
         SkillLearner.drafted(made_probe(), "make a thumbnail")
+    assert len(asked) == 2
+
+
+@pytest.mark.spec("SKL-2")
+def test_drafted_asks_once_more_with_its_reply_and_why_it_failed(monkeypatch):
+    bad = draft_reply(output="image")
+    asked = drafting(monkeypatch, bad, draft_reply())
+    skill = SkillLearner.drafted(made_probe(), "make a thumbnail")
+    assert skill.output == "files"
+    assert len(asked) == 2
+    system, user, reply, redraft = asked[1]
+    assert [system, user] == asked[0]
+    assert reply == {"role": "assistant", "content": json.dumps(bad)}
+    assert redraft["role"] == "user"
+    assert redraft["content"].startswith(Prompts.SKILL_REDRAFT.split("{failure}")[0])
+    assert "output" in redraft["content"]
 
 
 @pytest.mark.spec("SKL-2")
@@ -579,6 +608,17 @@ def test_skill_system_asks_for_trash_over_rm():
     assert "`trash`" in Prompts.SKILL_SYSTEM and "`rm`" in Prompts.SKILL_SYSTEM
 
 
+@pytest.mark.spec("SKL-2")
+def test_skill_system_says_the_trial_folder_is_empty():
+    assert "empty folder" in Prompts.SKILL_SYSTEM and "must already be there" in Prompts.SKILL_SYSTEM
+
+
+@pytest.mark.spec("SKL-2")
+def test_skill_system_leaves_out_defaulted_options_and_empty_arguments():
+    assert "optional arguments" in Prompts.SKILL_SYSTEM
+    assert "a default" in Prompts.SKILL_SYSTEM and '(`""`)' in Prompts.SKILL_SYSTEM
+
+
 @pytest.mark.spec("SKL-5", "PRJ-15")
 def test_learner_run_gives_its_end_naming_the_files_the_trial_wrote(plain_shell, monkeypatch):
     skill = made_skill(
@@ -669,8 +709,16 @@ def test_forget_of_an_unknown_skill_stops_without_asking(home_store, monkeypatch
 def test_values_fill_the_slots_in_order_the_last_taking_the_words_left():
     skill = made_skill(slots=[{"name": "source", "sample": ""}, {"name": "caption", "sample": ""}])
     assert skill.values(["a.png", "a", "fine", "day"]) == {"source": "a.png", "caption": "a fine day"}
-    assert skill.values(["a.png"]) == {"source": "a.png"}
+    assert skill.values(["a.png", "a"]) == {"source": "a.png", "caption": "a"}
+    assert skill.values(["a.png"]) == {"caption": "a.png"}
     assert made_skill(slots=[]).values([]) == {}
+
+
+@pytest.mark.spec("SKL-6")
+def test_values_with_fewer_words_fill_the_last_slots_and_the_first_take_their_samples():
+    skill = made_skill(slots=[{"name": "mode", "sample": "quick"}, {"name": "prompt", "sample": "a cat"}])
+    assert skill.values(["a dog"]) == {"mode": "quick", "prompt": "a dog"}
+    assert skill.values([]) == {"mode": "quick", "prompt": "a cat"}
 
 
 def using_world(monkeypatch, total, loaded=(("qwen3", 600),)):
@@ -758,8 +806,9 @@ def test_use_that_fails_gives_a_blocked_end(plain_shell, monkeypatch):
 @pytest.mark.spec("SKL-6", "SKL-3")
 def test_use_with_a_missing_slot_names_it_and_runs_nothing(plain_shell, monkeypatch):
     unloaded = using_world(monkeypatch, total=1)
-    skill = made_skill("pair", template="echo {a} {b}", output="text", slots=[{"name": "a"}, {"name": "b"}])
-    with pytest.raises(SystemExit, match="needs a value for b"):
+    slots = [{"name": "a", "sample": ""}, {"name": "b", "sample": ""}]
+    skill = made_skill("pair", template="echo {a} {b}", output="text", slots=slots)
+    with pytest.raises(SystemExit, match="needs a value for a"):
         skills.skill_used(skill, ["one"])
     assert unloaded == [] and skill.uses == []
 
