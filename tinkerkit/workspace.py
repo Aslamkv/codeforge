@@ -580,20 +580,25 @@ class TaughtCommands:
         shell = os.environ.get("SHELL", "")
         if not shell or not TaughtCommands.SHELL_FUNCTION_NAME_RE.fullmatch(name):
             return None
-        try:
-            proc = subprocess.run(
-                [shell, "-i", "-c", f"alias {name}"],
-                capture_output=True,
-                text=True,
-                stdin=subprocess.DEVNULL,
-                timeout=TaughtCommands.ALIAS_LOOKUP_TIMEOUT,
-            )
-        except OSError, subprocess.TimeoutExpired:
-            return None
-        definition = TaughtCommands.alias_definition(name, proc.stdout)
+        proc = TaughtCommands.interactive_shell(shell, f"alias {name}", TaughtCommands.ALIAS_LOOKUP_TIMEOUT)
+        definition = proc and TaughtCommands.alias_definition(name, proc.stdout)
         if definition is None:
             return None
         return {"kind": "alias", "definition": definition, "from": f"your {Path(shell).name} alias"}
+
+    @staticmethod
+    def interactive_shell(shell, command, timeout):
+        try:
+            return subprocess.run(
+                [shell, "-i", "-c", command],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=timeout,
+                start_new_session=True,
+            )
+        except OSError, subprocess.TimeoutExpired:
+            return None
 
     @staticmethod
     def alias_definition(name, printed):

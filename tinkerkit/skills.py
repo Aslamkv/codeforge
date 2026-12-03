@@ -285,7 +285,10 @@ class SkillLearner:
         shell = os.environ.get("SHELL", "")
         if not shell:
             return ""
-        return SkillLearner.output([shell, "-i", "-c", f"which {shlex.quote(name)}"], only_success=True)
+        proc = TaughtCommands.interactive_shell(shell, f"which {shlex.quote(name)}", SKILL_PROBE_SECONDS)
+        if proc is None or proc.returncode != 0:
+            return ""
+        return proc.stdout.strip()
 
     @staticmethod
     def function_definition(name):
@@ -331,7 +334,7 @@ class SkillLearner:
         return SkillLearner.output([program, "--help"]) or SkillLearner.output([program, "-h"])
 
     @staticmethod
-    def output(command, only_success=False):
+    def output(command):
         try:
             proc = subprocess.run(
                 command,
@@ -344,7 +347,7 @@ class SkillLearner:
             return ""
         if proc.returncode != 0:
             return ""
-        return (proc.stdout or ("" if only_success else proc.stderr)).strip()
+        return (proc.stdout or proc.stderr).strip()
 
 
 class SkillDraft:

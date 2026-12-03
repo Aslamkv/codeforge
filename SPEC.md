@@ -1119,7 +1119,8 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   (`SkillLearner.probe`): the taught command (`TaughtCommands.look_up`), what the person's interactive shell
   says of it (`$SHELL -i -c "which NAME"`), the program that resolves to (the first word that is a program on
   `PATH` and not a word of the shell's own, such as `[`, `test`, `if` or `local`), and that program's `--help`, else
-  `-h`, each within `SKILL_PROBE_SECONDS`. A name none of these knows ends the learn, saying so. One model call
+  `-h`, each within `SKILL_PROBE_SECONDS`. The interactive shell runs in a session of its own, so it never takes
+  the terminal a console chat is reading from. A name none of these knows ends the learn, saying so. One model call
   (`SKILL_SYSTEM`) turns what was found and the purpose (a `Purpose:` line only when one is given) into the
   template, its slots (each a name and a
   sample value) and the output kind. A file the line writes gets a fixed name in the template, not a slot, as

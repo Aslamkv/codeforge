@@ -1,6 +1,7 @@
 import itertools
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -162,6 +163,21 @@ def test_findable_tells_a_taught_shell_or_path_name_from_one_nowhere(shell_world
         True,
         False,
     ]
+
+
+@pytest.mark.spec("SKL-2")
+def test_the_interactive_shell_probes_run_in_a_session_of_their_own(shell_world, monkeypatch):
+    real_run = subprocess.run
+    sessions = []
+
+    def recording_run(command, **options):
+        sessions.append((command[1], options.get("start_new_session")))
+        return real_run(command, **options)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    TaughtCommands.alias("thumbs")
+    SkillLearner.shell_says("thumbs")
+    assert sessions == [("-i", True), ("-i", True)]
 
 
 @pytest.mark.spec("SKL-2")
