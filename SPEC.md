@@ -565,7 +565,9 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   episode (**REM-1**).
 - **INS-5** A run is not a job: it never enters the queue (**JOB-8**). The desk's tick (**CNV-7**) watches the live
   runs (`Run.ended`: its `state`, and `alive(pid, began)` as **JOB-2**) and posts each one's exit code and folded
-  output to the chat that confirmed it. On start, Tinker re-attaches to live runs and posts the ones that ended
+  output to the chat that confirmed it. A run that ends with exit code 0 and whose every output line is the path of
+  an existing file changed since the run began also sends those files to that chat, as a skill's result goes
+  (**SKL-7**). On start, Tinker re-attaches to live runs and posts the ones that ended
   meanwhile. A run gone without an exit code ended unknown, and is never run again by itself.
 - **INS-6** `/jobs` lists the live runs after the jobs (#N, title, `running` or `paused`, time). Inside an
   instruction, `/stop` stops its run (TERM to its process group, KILL after `RUN_STOP_GRACE_SECONDS`), `/pause`
@@ -1396,7 +1398,7 @@ The terminal and the chats are one conversation: the same commands, the same ans
   answer after a stop at length is asked once more without thinking, and an answer cut off at length is shown
   but kept as no episode (**REM-1**). A named command that takes no
   words runs at once, and a named `/instruct` runs at once as `/instruct MESSAGE`, the message as sent, but when
-  `/skill` is named too: then only `/skill` is filled, and a `/skill learn NAME [PURPOSE]` line it gives is a
+  `/skill` is named too (a route line `skill NAME …` or a learned skill's own name names `/skill`): then only `/skill` is filled, and a `/skill learn NAME [PURPOSE]` line it gives is a
   learn-and-use plan, `/instruct MESSAGE`, the use, being held; a plan's learn with no PURPOSE takes MESSAGE as its
   purpose (**SKL-2**), so the skill is learned for that use, and a `/skill NAME …` line it gives for a NAME it
   learns is left out, as the held use is that use. A plan is proposed once (**RTE-6**), and one yes runs

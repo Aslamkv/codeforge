@@ -949,6 +949,7 @@ class Desk:
             if end is None:
                 continue
             self.say_in_chat(run["chat"], self.run_ending(run["line"], end))
+            self.send_in_chat(run["chat"], made_files(run["folder"], end))
             Instructions.said(number, "output", end.output)
             episode = Shell.kept(run["chat"], run, end.code, end.output)
             if end.code != 0:
@@ -972,13 +973,25 @@ class Desk:
         return md(t"{'✅' if end.code == 0 else '❌'} {line:code} · _exit {end.code}_")
 
     def say_in_chat(self, chat, text):
+        self.in_chat(chat, lambda channel: channel.show(chat, None, text, done=True))
+
+    def send_in_chat(self, chat, files):
+        self.in_chat(chat, lambda channel: Desk.send_files(channel, chat, files))
+
+    def in_chat(self, chat, act):
         for channel in self.channels:
             if channel in self.consoles:
                 if chat == ConsoleChannel.CHAT:
-                    channel.show(chat, None, text, done=True)
+                    act(channel)
             elif chat in channel.allowed:
                 with self.post_lock:
-                    channel.show(chat, None, text, done=True)
+                    act(channel)
+
+    @staticmethod
+    def send_files(channel, chat, files):
+        for path in files:
+            send = channel.send_photo if Reporter.is_image(path) else channel.send_file
+            send(chat, str(path), path.name)
 
     def renew_banner_when_changed(self):
         if self.banner_lines() != self.shown_banner:
@@ -2863,8 +2876,9 @@ class Talk:
         names = named_commands(text)
         if not names:
             return self.answered(channel, message, asked, memories, state, thread, tokens)
-        if {"instruct", "skill"} <= set(names):
-            return self.skill_before_use(channel, message, asked, state, thread, tokens)
+        if {"instruct", "skill"} <= {routed_name(name) for name in names}:
+            skills = [name for name in names if routed_name(name) == "skill"]
+            return self.skill_before_use(channel, message, asked, skills, state, thread, tokens)
         if "instruct" in names:
             return instruct_line(message)
         if any(takes_words(name) for name in names):
@@ -2872,9 +2886,9 @@ class Talk:
             return self.resolved(channel, message, routed_lines(filled, names)) or slashed_lines(text)
         return "\n".join(f"/{name}" for name in names)
 
-    def skill_before_use(self, channel, message, asked, state, thread, tokens):
-        filled = self.filled(channel, message, asked, ["skill"], state, thread, tokens)
-        lines = routed_lines(filled, ["skill"])
+    def skill_before_use(self, channel, message, asked, skills, state, thread, tokens):
+        filled = self.filled(channel, message, asked, skills, state, thread, tokens)
+        lines = routed_lines(filled, skills)
         if not lines:
             return instruct_line(message)
         for name in learned_names(lines)[:1]:
@@ -3382,6 +3396,21 @@ class Rebooting(Exiting):
     def after(self):
         command = tinker_command()
         os.execv(command[0], command + sys.argv[1:])
+
+
+def made_files(run_folder, end):
+    lines = [line.strip() for line in end.output.splitlines() if line.strip()]
+    began = run_began_at(Path(run_folder))
+    if end.code != 0 or not lines or began is None:
+        return []
+    paths = [Path(end.folder or run_folder, os.path.expanduser(line)) for line in lines]
+    fresh = [path for path in paths if path.is_file() and path.stat().st_mtime >= began]
+    return fresh if len(fresh) == len(paths) else []
+
+
+def run_began_at(run_folder):
+    marks = (run_folder / name for name in ("backups", "run.sh", "state"))
+    return next((mark.stat().st_mtime for mark in marks if mark.exists()), None)
 
 
 def terminal_mode():

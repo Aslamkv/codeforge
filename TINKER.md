@@ -305,7 +305,8 @@ them with their last run's state, and `/instructions #3` goes back inside #3. A 
 corrected the request is remembered, so the next one like it is right the first time.
 
 A run is a process of its own: Tinker stays free while it runs, and it goes on if Tinker quits. Its result is
-posted to the chat that confirmed it when it ends, even after a restart. Each run's files are in
+posted to the chat that confirmed it when it ends, even after a restart. A run that worked and printed only the
+paths of files it made (an image generator, say) sends those files to that chat too. Each run's files are in
 `.tinker/instruction/N/R/`: `run.sh` (runnable by hand), `output.log` and the backups. A line that needs a
 terminal or typed input fails, and Tinker says why.
 

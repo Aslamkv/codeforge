@@ -79,7 +79,7 @@ from tinkerkit.desk import (
     thread_line,
     welcome,
 )
-from tinkerkit.instructions import INSTRUCTIONS, Instructions, Run
+from tinkerkit.instructions import INSTRUCTIONS, Instructions, Run, RunEnd
 from tinkerkit.jobs import Queue, Runner, began_at
 from tinkerkit.memory.interview import UNREADABLE, Interview
 from tinkerkit.memory.memories import Questions as KeptQuestions
@@ -2778,9 +2778,7 @@ def test_a_message_routed_to_a_command_that_takes_words_goes_to_the_fill_call_un
     fake_ollama.reply("/skill").reply("/skill forget mgen")
     assert Talk("task").reply(Recorder(), Message("1", "forget the mgen skill")) == "/skill forget mgen"
     route, fill = fake_ollama.calls[-2:]
-    assert system_of(fill).startswith(
-        desk_module.Prompts.CHAT_FILL_SYSTEM.format(commands=desk_module.command_details(["skill"]), state="")
-    )
+    assert fills_only(fill, ["skill"])
     assert fill["think"] is False and len(fake_ollama.calls) == 2
     assert route["options"]["temperature"] == 0 and fill["options"]["temperature"] == 0
 
@@ -2845,11 +2843,27 @@ def test_a_message_routed_to_skill_and_instruct_fills_only_skill_and_holds_the_u
     talk, channel, message = Talk("task"), Recorder(), Message("1", "learn mgen and draw a shark")
     reply = talk.reply(channel, message)
     assert reply == '/skill learn mgen "generate an image from text"'
-    assert system_of(fake_ollama.calls[-1]).startswith(
-        desk_module.Prompts.CHAT_FILL_SYSTEM.format(commands=desk_module.command_details(["skill"]), state="")
-    )
+    assert fills_only(fake_ollama.calls[-1], ["skill"])
     held = talk.held_use(channel, "1")
     assert (held.channel, held.message, held.name, held.with_learn) == (channel, message, "mgen", False)
+
+
+@pytest.mark.spec("CNV-18")
+def test_a_message_routed_to_a_learned_skill_by_name_and_instruct_fills_only_that_skill(
+    measured_model, fake_ollama
+):
+    Skills.put(made_skill("mgen"))
+    fake_ollama.reply("skill mgen\n/instruct").reply("/skill mgen shark.png 64x64")
+    reply = Talk("task").reply(Recorder(), Message("1", "use mgen to draw a shark"))
+    assert reply == "/skill mgen shark.png 64x64"
+    assert fills_only(fake_ollama.calls[-1], ["skill mgen"])
+
+
+def fills_only(call, names):
+    fill_system = desk_module.Prompts.CHAT_FILL_SYSTEM.format(
+        commands=desk_module.command_details(names), state=""
+    )
+    return system_of(call).startswith(fill_system)
 
 
 @pytest.mark.spec("CNV-18")
@@ -3875,6 +3889,62 @@ def test_an_ended_run_is_posted_once_to_its_chat_said_onto_the_thread_and_kept(i
     assert Instructions.get(1)["runs"][-1]["posted"] is True
     [episode] = Scratchpad.fresh()
     assert (episode["request"], episode["line"], episode["code"]) == ("how big", "du -sh .", 0)
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+
+
+@pytest.fixture
+def sends(instructed, monkeypatch):
+    desk, channel, _ = instructed
+    sent = []
+    monkeypatch.setattr(channel, "send_photo", lambda chat, path, caption: sent.append(("photo", chat, path)))
+    monkeypatch.setattr(channel, "send_file", lambda chat, path, caption: sent.append(("file", chat, path)))
+    return desk, sent
+
+
+@pytest.mark.spec("INS-5", "SKL-7")
+def test_a_run_printing_only_paths_it_made_sends_them_to_its_chat(sends, tmp_path):
+    desk, sent = sends
+    run_folder = finished_run(tmp_path, ended=0)
+    image = made_file(tmp_path, "plot.png", PNG)
+    notes = made_file(tmp_path, "notes.txt", b"hello")
+    (run_folder / "output.log").write_text(f"{image}\n\n{notes}\n")
+    desk.say_run_endings()
+    assert sent == [("photo", "1", str(image)), ("file", "1", str(notes))]
+
+
+@pytest.mark.spec("INS-5")
+@pytest.mark.parametrize(
+    ("ended", "age", "before"),
+    [(0, 3600, ""), (1, 0, ""), (0, 0, "made it\n")],
+    ids=["old file", "failed run", "other lines"],
+)
+def test_a_run_printing_an_old_file_failing_or_printing_other_lines_sends_nothing(
+    sends, tmp_path, ended, age, before
+):
+    desk, sent = sends
+    run_folder = finished_run(tmp_path, ended=ended)
+    image = made_file(tmp_path, "plot.png", PNG, age)
+    (run_folder / "output.log").write_text(f"{before}{image}\n")
+    desk.say_run_endings()
+    assert sent == []
+
+
+@pytest.mark.spec("INS-5")
+def test_a_run_folder_with_no_mark_of_its_start_has_made_nothing(tmp_path):
+    image = made_file(tmp_path, "plot.png", PNG)
+    (run_folder := tmp_path / "run").mkdir()
+    assert desk_module.made_files(run_folder, RunEnd(0, f"{image}\n", None)) == []
+
+
+def made_file(tmp_path, name, content, age=0):
+    path = tmp_path / name
+    path.write_bytes(content)
+    if age:
+        moment = path.stat().st_mtime - age
+        os.utime(path, (moment, moment))
+    return path
 
 
 @pytest.mark.spec("INS-4")
