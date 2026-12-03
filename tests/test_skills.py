@@ -748,6 +748,16 @@ def test_use_with_a_missing_slot_names_it_and_runs_nothing(plain_shell, monkeypa
     assert unloaded == [] and skill.uses == []
 
 
+@pytest.mark.spec("SKL-3")
+@pytest.mark.parametrize("marker", ["{size}", "'{size}'", '"{size}"'])
+def test_use_with_a_slot_left_as_its_marker_names_it_and_runs_nothing(plain_shell, monkeypatch, marker):
+    unloaded = using_world(monkeypatch, total=1)
+    skill = made_skill("mgen", template="echo --size {size}", output="text", slots=[{"name": "size"}])
+    with pytest.raises(SystemExit, match="needs a value for size"):
+        skills.skill_used(skill, [marker])
+    assert unloaded == [] and skill.uses == []
+
+
 @pytest.mark.spec("SKL-6")
 def test_unknown_skill_says_so_and_lists_the_skills(home_store):
     Skills.put(made_skill("thumbs"))

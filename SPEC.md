@@ -1133,7 +1133,8 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   irreversible.
 - **SKL-3** The template is fixed when it is learned: a use changes only the slot values, each put in with
   `shlex.quote`, so the model never writes the shell line of a use. `SkillRun.command(values)` gives that
-  line; a slot with no value ends with `SystemExit` naming it.
+  line; a slot with no value ends with `SystemExit` naming it. A value that is still the slot's own marker
+  (`{name}`, quoted or not) is no value.
 - **SKL-4** `SkillRun.run` runs the line in the person's shell with the alias prelude (**WS-10**), preceded,
   when the skill's command is a function of the person's interactive shell, by that function's definition as
   `$SHELL -i -c "which NAME"` gives it at run time (`SkillRun.definition`; the rest of the shell's startup files

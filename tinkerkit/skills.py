@@ -521,6 +521,10 @@ class SkillRun:
         return SLOT_RE.sub(lambda found: self.filled(found.group(1), values), self.skill.template)
 
     def filled(self, slot, values):
-        if values.get(slot) is None:
+        if not self.given(slot, values.get(slot)):
             raise SystemExit(f"The skill {self.skill.name} needs a value for {slot}")
         return shlex.quote(str(values[slot]))
+
+    @staticmethod
+    def given(slot, value):
+        return value is not None and str(value).strip("'\"") != f"{{{slot}}}"
