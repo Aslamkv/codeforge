@@ -649,6 +649,19 @@ def test_a_job_pushed_back_before_it_starts_stops_at_once_and_runs_when_its_turn
     assert body_ran == [1] and Jobs.get(1)["state"] == "finished" and Queue.ordered() == []
 
 
+@pytest.mark.spec("JOB-8")
+def test_a_job_that_fails_to_begin_leaves_the_stop_signal_as_it_was(home_store, monkeypatch):
+    def failing_begin(argv):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Jobs, "begin", failing_begin)
+    handler = signal.getsignal(JOB_STOP_SIGNAL)
+    with pytest.raises(OSError), Jobs.run_here(["learn", "go"]):
+        pass
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    assert JOB_STOP_SIGNAL not in blocked and signal.getsignal(JOB_STOP_SIGNAL) is handler
+
+
 @pytest.mark.spec("JOB-2")
 def test_an_interrupted_head_stays_at_the_head_and_a_stopped_job_leaves_the_queue(home_store, told):
     with pytest.raises(KeyboardInterrupt), Jobs.run_here(["learn", "go"]):

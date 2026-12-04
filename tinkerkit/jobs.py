@@ -390,9 +390,18 @@ class Jobs:
     @classmethod
     def begin_holding_stop(cls, argv):
         held = signal.pthread_sigmask(signal.SIG_BLOCK, {JOB_STOP_SIGNAL})
-        signal.signal(JOB_STOP_SIGNAL, interrupted)
-        cls.begin(argv)
+        handler = signal.signal(JOB_STOP_SIGNAL, interrupted)
+        try:
+            cls.begin(argv)
+        except BaseException:
+            cls.release_stop(handler, held)
+            raise
         return held
+
+    @staticmethod
+    def release_stop(handler, held):
+        signal.signal(JOB_STOP_SIGNAL, handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
     @classmethod
     def give_way_to_head(cls):
