@@ -409,6 +409,25 @@ def test_a_fresh_answer_button_tap_arrives_as_fresh():
     assert answered == ["q1", "q2"]
 
 
+@pytest.mark.spec("CHN-6")
+def test_a_tap_takes_the_buttons_off_its_message():
+    tapped = {"id": "q1", "message": {"message_id": 7, "chat": {"id": 42}}, "data": "/confirm"}
+    api = BotAPI(getUpdates=[[{"update_id": 10, "callback_query": tapped}]])
+    channel = telegram(api)
+    channel.offer_fresh("42", 7)
+    assert [message.text for message in channel.receive(1)] == ["/confirm"]
+    path, fields = api.calls[-1]
+    assert path.endswith("editMessageReplyMarkup") and (fields["chat_id"], fields["message_id"]) == (
+        "42",
+        "7",
+    )
+    assert "reply_markup" not in fields and channel.kept_buttons("42", 7) == {}
+    api = BotAPI(
+        getUpdates=[[{"update_id": 10, "callback_query": tapped}]], editMessageReplyMarkup=OSError("down")
+    )
+    assert [message.text for message in telegram(api).receive(1)] == ["/confirm"]
+
+
 @pytest.mark.spec("CNV-24")
 def test_offer_fresh_puts_a_button_on_the_reply():
     api = BotAPI()

@@ -330,7 +330,15 @@ class TelegramChannel(Channel):
         data = query.get("data") or ""
         if not data.startswith("/") or not message.get("chat"):
             return []
+        self.drop_buttons(str(message["chat"]["id"]), message.get("message_id"))
         return [self.message_of({"chat": message["chat"], "text": data, "from": query.get("from")})]
+
+    def drop_buttons(self, chat, shown):
+        self.fresh_offered.discard((chat, shown))
+        try:
+            self.call("editMessageReplyMarkup", chat_id=chat, message_id=shown)
+        except OSError, ChannelError:
+            pass
 
     @staticmethod
     def nothing_while_the_network_is_gone(timeout):

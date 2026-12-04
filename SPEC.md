@@ -1505,7 +1505,8 @@ The chat plugin: Telegram, and `tinker channel`.
   it is an `OSError`. Too many requests (429) is waited out for the `retry_after` seconds Telegram gives, up to
   3 times, and then it is a `ChannelError`.
 - **CHN-6** `receive` gives the text messages (and a file sent, as **CHN-9** says) and moves the offset past
-  every update. A network failure gives no messages. `offer` lists every chat command in the bot's menu
+  every update. A network failure gives no messages. A tapped button takes the buttons off its message, so a
+  choice made no longer shows them; a failure is ignored. `offer` lists every chat command in the bot's menu
   (`setMyCommands`, so typing `/` autofills them), each description cut to 256 characters; a failure is ignored.
 - **CHN-7** `send` and `edit` post Telegram HTML, and fall back to plain text when the HTML is refused. An edit of
   unchanged text is harmless. A refused edit takes the message out and sends a new one in its place. `latest` tracks the
