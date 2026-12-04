@@ -1807,6 +1807,12 @@ def test_a_yes_to_a_routed_proposal_runs_it_and_adds_a_model_candidate(proposing
     wait_until(lambda: len(model_routes()) == 1)
     [added] = model_routes()
     assert added["status"] == "candidate" and added["line"].startswith("/resume")
+    assert proposal_taken_out(channel)
+
+
+def proposal_taken_out(channel):
+    [(chat, shown)] = [(chat, sent) for kind, chat, sent, _ in channel.log if kind == "yes_no"]
+    return ("delete", chat, shown, "") in channel.log
 
 
 @pytest.mark.spec("RTE-6", "RTE-7")
@@ -1825,7 +1831,7 @@ def test_a_yes_in_words_to_a_routed_proposal_runs_it_without_the_chat_model(desk
     say(desk, channel, FOURTH)
     say(desk, channel, "yes")
     wait_until(lambda: len(model_routes()) == 1)
-    assert seen == [FOURTH] and desk.questions.by_chat == {}
+    assert seen == [FOURTH] and desk.questions.by_chat == {} and proposal_taken_out(channel)
 
 
 @pytest.mark.spec("CNV-10", "RTE-6", "RTE-7")

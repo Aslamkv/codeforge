@@ -1418,7 +1418,7 @@ class Desk:
             channel,
             message.chat,
             Question(
-                runs=lambda: self.routed_yes(channel, message, line, held),
+                runs=lambda: self.routed_yes(channel, message, line, held, shown),
                 cancels=lambda cancel: self.routed_cancelled(
                     channel, message.chat, held, shown, proposal, cancel
                 ),
@@ -1431,7 +1431,8 @@ class Desk:
         self.talk.drop_use(held)
         self.talk.amend(message.chat, message.text, proposal)
 
-    def routed_yes(self, channel, message, line, held):
+    def routed_yes(self, channel, message, line, held, shown):
+        channel.delete(message.chat, shown)
         self.feedback.answered(message.chat, True, datetime.datetime.now())
         if held:
             held.with_learn = True

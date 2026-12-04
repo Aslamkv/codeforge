@@ -2005,8 +2005,8 @@ model.
   learn-and-use plan (**CNV-18**) is one proposal that names its use too: "I think you mean to learn NAME: PURPOSE,
   then use it: MESSAGE. Shall I?" (with PURPOSE MESSAGE itself, "I think you mean to learn NAME, then use it: MESSAGE. Shall
   I?"); a Telegram chat gets buttons ✅ Yes (`/confirm`) and ❌ No
-  (`/cancel`). The chat then waits for the answer (`WaitingRoute`). Yes (or a yes in words, **CNV-10**) runs the
-  line; no shows `🚫 Not run`; any other plain message is an amend: the model routes again with the original message, the proposal and the amend, and its
+  (`/cancel`). The chat then waits for the answer (`WaitingRoute`). Yes (or a yes in words, **CNV-10**) takes the
+  proposal out of the chat, since it is answered, and runs the line; no shows `🚫 Not run`; any other plain message is an amend: the model routes again with the original message, the proposal and the amend, and its
   new lines go through this rule again, learned under the original message's pattern; any answer to the amend ends
   it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
   (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
