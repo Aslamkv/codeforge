@@ -634,6 +634,21 @@ def test_a_job_pushed_back_says_so_and_stays_queued(home_store, monkeypatch):
     assert Jobs.get(1)["state"] == "stopped"
 
 
+@pytest.mark.spec("JOB-8", "MOD-31")
+def test_a_job_pushed_back_before_it_starts_stops_at_once_and_runs_when_its_turn_comes(home_store):
+    put_job(home_store, 5, state="queued")
+    Queue.add_front(5)
+    add_back(1)
+    body_ran = []
+    with pytest.raises(KeyboardInterrupt), Jobs.run_here(["learn", "go"]):
+        body_ran.append(1)
+    assert body_ran == [] and Jobs.get(1)["state"] == "queued" and Queue.ordered() == [5, 1]
+    Queue.remove(5)
+    with Jobs.run_here(Jobs.arguments(["resume", "#1"])):
+        body_ran.append(1)
+    assert body_ran == [1] and Jobs.get(1)["state"] == "finished" and Queue.ordered() == []
+
+
 @pytest.mark.spec("JOB-2")
 def test_an_interrupted_head_stays_at_the_head_and_a_stopped_job_leaves_the_queue(home_store, told):
     with pytest.raises(KeyboardInterrupt), Jobs.run_here(["learn", "go"]):

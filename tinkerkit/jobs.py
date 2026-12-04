@@ -376,15 +376,29 @@ class Jobs:
     @classmethod
     @contextlib.contextmanager
     def run_here(cls, argv):
-        cls.begin(argv)
-        signal.signal(JOB_STOP_SIGNAL, interrupted)
+        held = cls.begin_holding_stop(argv)
         try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held)
+            cls.give_way_to_head()
             yield
         except KeyboardInterrupt:
             cls.ended_status, cls.interrupted = cls.ended_status or "stopped", True
             raise
         finally:
             cls.close()
+
+    @classmethod
+    def begin_holding_stop(cls, argv):
+        held = signal.pthread_sigmask(signal.SIG_BLOCK, {JOB_STOP_SIGNAL})
+        signal.signal(JOB_STOP_SIGNAL, interrupted)
+        cls.begin(argv)
+        return held
+
+    @classmethod
+    def give_way_to_head(cls):
+        number = cls.current["number"]
+        if number in Queue.ordered() and Queue.head() != number:
+            raise KeyboardInterrupt
 
     @classmethod
     def follow(cls, argv):
