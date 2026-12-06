@@ -124,7 +124,7 @@ def test_command_of(text, command):
 
 
 def said_line(desk, text):
-    matched = desk.said_match(text)
+    matched = desk.said_match(text, "1")
     return matched.line if matched else ""
 
 
@@ -3514,6 +3514,21 @@ def test_a_bare_file_name_in_the_instructions_folder_slots_as_a_path(instructed,
     assert "PATH" not in mask("resize photo.jpg", desk.route_state("2")).pattern
 
 
+@pytest.mark.spec("RTE-2")
+def test_a_said_phrase_slots_a_bare_file_name_in_the_chats_instruction_folder(
+    instructed, tmp_path, monkeypatch
+):
+    desk, _, _ = instructed
+    folder = tmp_path / "work"
+    folder.mkdir()
+    (folder / "photo.jpg").write_bytes(b"")
+    monkeypatch.setattr(Instructions, "working_folder", staticmethod(lambda number: str(folder)))
+    monkeypatch.chdir(tmp_path)
+    learned_route("resize PATH", "/resize PATH", confirmed=True)
+    assert desk.said_match("resize photo.jpg", "1").line == "/resize photo.jpg"
+    assert desk.said_match("resize photo.jpg", "2") is None
+
+
 @pytest.mark.spec("CNV-18")
 def test_a_cancel_of_a_typed_instructions_first_proposal_stays_inside(instructed):
     desk, channel, _ = instructed
@@ -3714,9 +3729,29 @@ def test_a_confirm_of_a_routed_instructions_first_proposal_is_a_quiet_yes(
 ):
     desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
     desk.handle(channel, Message("1", "/confirm"))
-    wait_until(lambda: Instructions.get(1)["runs"])
+    wait_until(lambda: Instructions.get(1)["runs"] and Run.ended(Instructions.get(1)["runs"][0]["folder"]))
+    desk.say_run_endings()
     desk.handle(channel, Message("1", "only the big ones"))
     assert Routes().find("list the big files")["status"] == "confirmed"
+
+
+@pytest.mark.spec("RTE-7", "CNV-18", "INS-5")
+def test_a_message_while_a_routed_instructions_first_line_runs_leaves_the_run_to_decide(
+    instruction_desk, candidate_instruction, monkeypatch, tmp_path
+):
+    desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
+    (run_folder := tmp_path / "run").mkdir()
+    (run_folder / "state").write_text(json.dumps({"pid": 0, "began": ""}))
+    (run_folder / "output.log").write_text("")
+    monkeypatch.setattr(Run, "start", staticmethod(lambda *args, **kwargs: run_folder))
+    desk.handle(channel, Message("1", "/confirm"))
+    wait_until(lambda: Instructions.get(1)["runs"])
+    desk.handle(channel, Message("1", "only the big ones"))
+    assert Routes().find("list the big files")["status"] == "candidate"
+    (run_folder / "ended").write_text("1\n")
+    desk.say_run_endings()
+    (route,) = model_routes()
+    assert (route["status"], route["retired"]) == ("retired", "exited nonzero")
 
 
 @pytest.mark.spec("RTE-7", "CNV-18")

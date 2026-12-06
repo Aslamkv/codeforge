@@ -519,8 +519,8 @@ def test_a_failed_instruct_run_keeps_a_newer_routes_candidate(home_store, patter
 def test_a_leave_after_an_instruct_line_that_exited_0_is_a_quiet_yes(home_store):
     heard = instructed()
 
-    for chat in ["candidate", "model"]:
-        heard.ran(chat, LATER)
+    for chat, line in [("candidate", "/instruct be brief"), ("model", "/instruct list big files")]:
+        heard.ran(chat, line, LATER)
         heard.heard(chat, "/leave", LATER)
         heard.refused(chat, LATER)
 
@@ -529,11 +529,55 @@ def test_a_leave_after_an_instruct_line_that_exited_0_is_a_quiet_yes(home_store)
     assert heard.last == {}
 
 
+@pytest.mark.spec("RTE-7", "INS-5")
+def test_a_worked_instruct_run_keeps_a_newer_instruct_routes_candidate(home_store):
+    heard = instructed()
+    Routes().apply([add_route(pattern="tidy up", line="/instruct tidy up")], NOW)
+    heard.routed("candidate", "tidy up", "/instruct tidy up", Routes().find("tidy up"), LATER)
+
+    heard.ran("candidate", "/instruct be brief", LATER)
+
+    assert Routes().find("tidy up")["status"] == "candidate"
+    assert Routes().find("be brief")["status"] == "candidate"
+    assert heard.last["candidate"].line == "/instruct tidy up"
+
+
+@pytest.mark.spec("RTE-7", "CNV-18")
+def test_a_message_while_an_instruct_line_runs_is_no_quiet_yes(home_store):
+    heard = instructed()
+
+    heard.heard("candidate", "only the big ones", LATER, running=True)
+
+    assert Routes().find("be brief")["status"] == "candidate"
+    assert heard.last["candidate"].line == "/instruct be brief"
+
+
+@pytest.mark.spec("RTE-7", "CNV-18")
+def test_a_leave_while_an_instruct_line_runs_still_retires_the_candidate(home_store):
+    heard = instructed()
+
+    heard.heard("candidate", "/leave", LATER, running=True)
+
+    (route,) = Routes().all()
+    assert (route["status"], route["retired"]) == ("retired", "no")
+
+
+@pytest.mark.spec("RTE-7", "CNV-18")
+def test_a_correction_while_an_instruct_line_runs_still_retires_the_candidate(home_store):
+    heard = instructed()
+
+    heard.heard("candidate", "No, be thorough", LATER, running=True)
+
+    (route,) = Routes().all()
+    assert (route["status"], route["retired"]) == ("retired", "No, be thorough")
+    assert "candidate" not in heard.last
+
+
 @pytest.mark.spec("RTE-7")
 def test_a_ran_line_that_is_no_instruct_is_left_to_the_next_message(home_store):
     heard = routed()
 
-    heard.ran("chat", LATER)
+    heard.ran("chat", "/jobs", LATER)
     assert "chat" in heard.last and Routes().find("show jobs")["status"] == "candidate"
 
 

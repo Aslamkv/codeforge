@@ -2025,8 +2025,10 @@ model.
   it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
   (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
 - **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance that ran with no
-  correction, an `/instruct` whose first proposal was neither cancelled nor left, or whose first line ran and worked (**INS-5**), so a
-  later `/leave` takes nothing back, an amend of it being neither,
+  correction, an `/instruct` whose first proposal was neither cancelled nor left, or whose first line ran and worked (**INS-5**)
+  while it is still the chat's last route, so a
+  later `/leave` takes nothing back, an amend of it being neither; a message other than a correction or `/leave` sent
+  while that first line runs is no quiet yes, the run's end decides,
   **CNV-18**), adds the line as a
   candidate (source `model`) when no route gave it, and confirms the candidate that gave it; a reply from memory
   (**REM-12**) is no quiet yes and teaches no route, and neither does a `none` line or a command line that asks for

@@ -1191,7 +1191,11 @@ class Desk:
             self.episodes.heard_answer(message.chat)
         else:
             self.episodes.heard(message.chat, message.text, now)
-        self.feedback.heard(message.chat, message.text, now)
+        self.feedback.heard(message.chat, message.text, now, self.runs_a_routed_line(message.chat))
+
+    @staticmethod
+    def runs_a_routed_line(chat):
+        return any(run["chat"] == chat and run.get("routed") for _, run in Instructions.unposted_runs())
 
     def handled(self, channel, message, asked):
         message = self.answered_in_words(channel, message)
@@ -1371,7 +1375,7 @@ class Desk:
         return True
 
     def as_said(self, channel, message):
-        matched = self.said_match(message.text)
+        matched = self.said_match(message.text, message.chat)
         said = matched.line if matched else ""
         answers_a_question = said != CHAT_CONFIRM and self.questions.waiting(channel, message.chat)
         if not said or answers_a_question or self.taken_inside(channel, message):
@@ -1396,7 +1400,7 @@ class Desk:
 
     def routed_instruction_ended(self, chat, route_line, worked, code):
         if worked:
-            self.feedback.ran(chat, datetime.datetime.now())
+            self.feedback.ran(chat, route_line, datetime.datetime.now())
         elif isinstance(code, int):
             self.feedback.instruction_failed(chat, route_line, datetime.datetime.now())
 
@@ -1405,14 +1409,12 @@ class Desk:
 
     def chat_folder(self, chat):
         mode = self.inside.get(chat)
-        if isinstance(mode, InsideInstruction):
+        if isinstance(mode, InsideInstruction) and Instructions.get(mode.number):
             return Path(Instructions.working_folder(mode.number)).expanduser()
         return Path.cwd()
 
-    def said_match(self, text):
-        matched = (
-            None if text.startswith("/") else confirmed_match(self.routes, text, route_names(self.channels))
-        )
+    def said_match(self, text, chat):
+        matched = None if text.startswith("/") else confirmed_match(self.routes, text, self.route_state(chat))
         line = matched.line if matched else ""
         return matched if line.startswith("/") and line.split()[0] != INSTRUCT else None
 
@@ -1421,12 +1423,12 @@ class Desk:
         if not question or not question.wanted:
             return message
         wanted = self.questions.answered(channel, message.chat).wanted
-        if message.text.startswith("/") or self.is_new_request(message.text):
+        if message.text.startswith("/") or self.is_new_request(message.text, message.chat):
             return message
         return Message(message.chat, f"/{wanted} {message.text}", message.sender, message.id)
 
-    def is_new_request(self, text):
-        matched = self.said_match(text)
+    def is_new_request(self, text, chat):
+        matched = self.said_match(text, chat)
         return bool(matched) and matched.line != CHAT_CONFIRM
 
     def replied(self, channel, message, line):

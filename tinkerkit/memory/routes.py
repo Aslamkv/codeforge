@@ -319,19 +319,20 @@ class RouteFeedback:
         self.routes.apply(self.retired(last, "exited nonzero"), now)
 
     def instruction_failed(self, chat, line, now):
-        last = self.last.get(chat)
-        if last is None or slotted(line, last.values) != last.line:
-            return
-        self.exited_nonzero(chat, now)
+        if self.last_route_is(chat, line):
+            self.exited_nonzero(chat, now)
 
-    def ran(self, chat, now):
-        last = self.last.get(chat)
-        if last is None or not instructs(last.line):
+    def ran(self, chat, line, now):
+        if not self.last_route_is(chat, line) or not instructs(line):
             return
-        del self.last[chat]
+        last = self.last.pop(chat)
         self.routes.apply(self.agreed(last), now)
 
-    def heard(self, chat, text, now):
+    def last_route_is(self, chat, line):
+        last = self.last.get(chat)
+        return last is not None and slotted(line, last.values) == last.line
+
+    def heard(self, chat, text, now, running=False):
         if self.proposes(chat) or text.split() in ([CONFIRM], [CANCEL]) or asks_help(text):
             return
         last = self.last.get(chat)
@@ -340,8 +341,11 @@ class RouteFeedback:
         if instructs(last.line) and text.split() == [LEAVE]:
             self.refused(chat, now)
             return
+        corrects = is_correction(text) and (now - last.at).total_seconds() <= ROUTE_CORRECTION_SECONDS
+        if running and instructs(last.line) and not corrects:
+            return
         del self.last[chat]
-        if is_correction(text) and (now - last.at).total_seconds() <= ROUTE_CORRECTION_SECONDS:
+        if corrects:
             self.routes.apply(self.corrected(last, text), now)
         elif carries_action(last.line) and (self.quiet(last.line) or instructs(last.line)):
             self.routes.apply(self.agreed(last), now)
