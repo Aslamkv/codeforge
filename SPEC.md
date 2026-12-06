@@ -550,7 +550,7 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   them) overrides the model's undo: the line is shown with ⚠️ "can't be undone" and still runs on `/confirm`. A
   read-only line has every command (each part between `|`, `&&`, `||` and `;`) in
   `READ_ONLY_COMMANDS` (`ls`, `du`, `df`, `stat`, `wc`, `cat`, `head`, `tail`, `file`, `sort`, `uniq`, `grep`,
-  `pwd`, `command -v`, `true`, `find` without `-delete`, `-exec`, `-execdir`, `-ok` or `-fprint`, and the like; a
+  `pwd`, `command -v`, `sips -g`, `true`, `find` without `-delete`, `-exec`, `-execdir`, `-ok` or `-fprint`, and the like; a
   program's own `--help` is not one, the program being unknown), no redirection and no
   command substitution. A redirection onto `/dev/null` or onto another output (`2>&1`) writes nothing: it is
   neither a redirection here nor `>` onto an existing file. The prompt prefers `trash`, `mv -n`, `cp -n` and `>>`, and forbids root.
@@ -570,7 +570,11 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   output to the chat that confirmed it. A run that ends with exit code 0 and whose every output line is the path of
   an existing file changed since the run began also sends those files to that chat, as a skill's result goes
   (**SKL-7**). On start, Tinker re-attaches to live runs and posts the ones that ended
-  meanwhile. A run gone without an exit code ended unknown, and is never run again by itself.
+  meanwhile. A run gone without an exit code ended unknown, and is never run again by itself. A run worked when it
+  ended with exit code 0, no output line says it failed (holds one of `FAILED_OUTPUT_WORDS`, any case: `no such
+  file`, `cannot open`, `can't open`, `not a valid`, `permission denied`, `command not found`), and, for a
+  read-only line (**INS-3**), it printed something; any other run failed, and its episode is failed (**REM-1**).
+  Only a run that worked teaches: a `tool` memory (**INS-8**) or a quiet yes (**RTE-7**).
 - **INS-6** `/jobs` lists the live runs after the jobs (#N, title, `running` or `paused`, time). Inside an
   instruction, `/stop` stops its run (TERM to its process group, KILL after `RUN_STOP_GRACE_SECONDS`), `/pause`
   pauses it (SIGSTOP) and `/resume` goes on (SIGCONT); `/resume` of a run that is gone shows its line and waits
@@ -584,7 +588,7 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   stack. An irreversible run, once refused, is passed (marked so), so the next `/undo` reaches an older run. The undo
   line's own run is never on the stack, so each further `/undo` reaches an older run; an undo with no line logs no
   proposal.
-- **INS-8** A confirmed run that ends with exit code 0 is kept as a `tool` memory (its gist the request, the
+- **INS-8** A confirmed run that worked (**INS-5**) is kept as a `tool` memory (its gist the request, the
   corrected one after an amend, with each path in it, a word holding `/` or `~` or naming an existing path, as
   `PATH`; its text the line, its source the run's episode); an undo's run and a run started at once (**INS-9**)
   are not. A living `tool` memory with the same line shape (**INS-9**) is confirmed instead (its source added, its
@@ -1323,7 +1327,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
 - **CNV-11** A command that needs words, sent alone (as a chat app's menu sends it: `/fix`), asks for them (`ask_for`:
   what it does, what to send, an example) and takes the next message without a `/` as them (`fix MESSAGE`), even one
   that starts with a command's name. A command instead (sent with its `/`, as a file sent to read is) drops the
-  question. A command whose words are optional (`status`) runs at once. `/model` and `/model calibrate` sent alone on a
+  question, and so does a new request: a message that is a said phrase (**CNV-3**) or matches a confirmed route
+  (**RTE-4**), which is then taken as usual. A command whose words are optional (`status`) runs at once. `/model` and `/model calibrate` sent alone on a
   channel with buttons (Telegram) ask with `choose(chat, question, names)` instead: a button with the name of each model
   its select box (**CLI-3**) offers, the question holding the recipe and the rows (**MOD-27**, **MOD-28**); the next
   message (a tap sends the name) is the NAME, as above. With none to show, or on a channel without buttons, they run at
@@ -1985,7 +1990,8 @@ model.
   `/instruct` (the message as sent), status `candidate`, `confirmed` or `retired` (with why in `retired`), source
   `seed`, `said`, `model` or `correction`, `uses` and `misses` counts, `history` its `{event, at, text}`.
 - **RTE-2** `mask(text, state)` lowercases the words and drops punctuation and `SAID_FILLER` (**CNV-3**), then puts a
-  slot for each value it knows: `#N` is `JOB`, `@x` `PROJECT`, a path that exists `PATH`, a URL `URL`, and a known
+  slot for each value it knows: `#N` is `JOB`, `@x` `PROJECT`, a path that exists `PATH` (a bare file name such as
+  `photo.jpg` too, when it exists in the instruction's folder or the current one; a missing one stays a word), a URL `URL`, and a known
   model, skill or channel name `MODEL`, `SKILL` or `CHANNEL`. It gives the masked words and each slot's values in
   order. A route's line gets the values back in its slots; a slot with no value is a miss: the route does not match.
 - **RTE-3** At start each said phrase (**CNV-3**, with its left-out-name rule) is a seed route, confirmed, source
@@ -2019,14 +2025,14 @@ model.
   it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
   (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
 - **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance that ran with no
-  correction, an `/instruct` whose first proposal was neither cancelled nor left, or whose first line ran and exited 0, so a
+  correction, an `/instruct` whose first proposal was neither cancelled nor left, or whose first line ran and worked (**INS-5**), so a
   later `/leave` takes nothing back, an amend of it being neither,
   **CNV-18**), adds the line as a
   candidate (source `model`) when no route gave it, and confirms the candidate that gave it; a reply from memory
   (**REM-12**) is no quiet yes and teaches no route, and neither does a `none` line or a command line that asks for
   its words (**CNV-11**): an answer in words, or a question back, carries no action to learn. A no retires the candidate that gave it (a model line keeps
-  nothing), and so do an amend, a routed `/instruct` left before its first line ran and a routed line that ran and exited nonzero (no quiet
-  yes). A correction is the chat's next message within `ROUTE_CORRECTION_SECONDS` (120) that is a `/command`
+  nothing), and so do an amend, a routed `/instruct` left before its first line ran and a routed line that ran and
+  failed (**INS-5**; no quiet yes; for an `/instruct`, its first line, and only while it is still the chat's last route). A correction is the chat's next message within `ROUTE_CORRECTION_SECONDS` (120) that is a `/command`
   other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or `/help` (it asks:
   no yes and no correction, so the message after it may still correct) or starts with `no` or
   `I meant`: it retires the route used

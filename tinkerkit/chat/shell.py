@@ -91,13 +91,14 @@ class Checked:
         "ls du df stat wc cat head tail file sort uniq grep pwd find echo which date whoami uname tree"
         " basename dirname realpath readlink id true".split()
     )
-    READ_ONLY_FIRST_ARGUMENTS = {"command": {"-v", "-V"}}
+    READ_ONLY_FIRST_ARGUMENTS = {"command": {"-v", "-V"}, "sips": {"-g", "--getProperty"}}
     WRITING_OPTIONS = {
         "find": re.compile(r"-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)"),
         "sort": re.compile(r"-[^-]*o.*|--output.*|--compress-program.*"),
         "tree": re.compile(r"-o.*"),
         "file": re.compile(r"-[^-]*C.*|--compile"),
         "date": re.compile(r"-[^-]*s.*|--set.*"),
+        "sips": re.compile(r"-(?!(g|-getProperty|1|-oneLine)$).*"),
     }
     UNIQ_OPTIONS_WITH_VALUES = {"-f", "-s", "-w"}
 

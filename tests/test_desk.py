@@ -888,11 +888,18 @@ def desk(tmp_path, monkeypatch, home_store):
     monkeypatch.setattr(desk, "previewed", lambda words: (True, ran(words)))
     monkeypatch.setattr(desk, "apart", lambda work: work())
     yield desk, channel, script
+    settled_confirms_ended()
     desk.stop_task()
     if desk.last_task:
         desk.last_task.wait(10)
     if desk.reporter:
         desk.reporter.ended = True
+
+
+def settled_confirms_ended():
+    for thread in threading.enumerate():
+        if thread.name.endswith("(settled)"):
+            thread.join(10)
 
 
 class EndingTask:
@@ -1623,7 +1630,7 @@ def test_a_command_sent_alone_asks_for_its_words(desk, monkeypatch):
     assert answered == [] and channel.texts()[-1].startswith("✍️ **/fix** · fix a bug")
     say(desk, channel, "typing 2/0 crashes")
     say(desk, channel, "/ask")
-    starts_with_a_command_word = "help me"
+    starts_with_a_command_word = "clear the chat and the history"
     say(desk, channel, starts_with_a_command_word)
     say(desk, channel, "/read")
     a_file_to_read = "/read /tmp/book.epub"
@@ -1635,11 +1642,29 @@ def test_a_command_sent_alone_asks_for_its_words(desk, monkeypatch):
     say(desk, channel, "status codes in HTTP")
     assert answered == [
         "/fix typing 2/0 crashes",
-        "/ask help me",
+        "/ask clear the chat and the history",
         "/read /tmp/book.epub",
         "/status",
         "/teach status codes in HTTP",
     ]
+    assert desk.questions.by_chat == {}
+
+
+@pytest.mark.spec("CNV-11", "CNV-3", "RTE-4")
+def test_a_new_request_drops_a_command_asking_for_its_words(desk, monkeypatch):
+    desk, channel, _ = desk
+    heard = []
+    monkeypatch.setattr(
+        desk.talk, "answer", lambda channel, message, *rest, **kwargs: heard.append(message.text)
+    )
+    say(desk, channel, "/fix")
+    asked = len(channel.texts())
+    say(desk, channel, "jobs running")
+    assert desk.ran == [["jobs", "running"]] and heard == []
+    assert not any("Not done" in text for text in channel.texts()[asked:])
+    say(desk, channel, "/fix")
+    say(desk, channel, "the crash on start")
+    assert desk.ran == [["jobs", "running"]]
     assert desk.questions.by_chat == {}
 
 
@@ -2491,6 +2516,7 @@ def status_said_while_busy(monkeypatch, asker):
     listening = desk_with_a_started_chat(chat)
     listening.channels.append(console)
     listening.consoles.append(console)
+    monkeypatch.setattr(reports, "PROGRESS_EDIT_SECONDS", 3600)
     listening.reporter = Reporter(everyone([asker(chat, console)]), "calc")
     monkeypatch.setattr(listening, "keep_job_at_bottom", lambda: None)
     monkeypatch.setattr(listening, "busy", lambda: True)
@@ -2697,7 +2723,7 @@ def test_a_message_missing_the_learned_routes_still_asks_the_route_model(measure
 
 @pytest.mark.spec("RTE-7")
 def test_a_reply_in_words_followed_by_a_plain_message_teaches_no_route(home_store):
-    feedback = RouteFeedback(Routes(), dict, quiet_line)
+    feedback = RouteFeedback(Routes(), lambda chat: {}, quiet_line)
     talk = Talk("task", feedback=feedback)
     talk.answering(
         Recorder(),
@@ -2714,7 +2740,7 @@ def test_a_reply_in_words_followed_by_a_plain_message_teaches_no_route(home_stor
 
 @pytest.mark.spec("RTE-7", "REM-12")
 def test_a_reply_from_memory_followed_by_a_plain_message_teaches_no_route(home_store):
-    feedback = RouteFeedback(Routes(), dict, quiet_line)
+    feedback = RouteFeedback(Routes(), lambda chat: {}, quiet_line)
     talk = Talk("task", feedback=feedback)
     talk.answering(
         Recorder(),
@@ -2734,7 +2760,7 @@ def test_a_corrected_reply_from_memory_retires_its_answer_memory(measured_model)
     from tinkerkit.memory.routes import ChatEpisodes
 
     memory = remembered_answer("how tall is everest in km", "About 8.85 km.")
-    episodes = ChatEpisodes(dict)
+    episodes = ChatEpisodes(lambda chat: {})
     talk = Talk("task", episodes=episodes)
     talk.answering(
         Recorder(),
@@ -3476,6 +3502,18 @@ def test_a_cancel_of_a_routed_instructions_first_proposal_gets_no_other_reply(ro
     assert not [reply for reply in replies if "No command" in reply or "Not inside" in reply]
 
 
+@pytest.mark.spec("RTE-2")
+def test_a_bare_file_name_in_the_instructions_folder_slots_as_a_path(instructed, tmp_path, monkeypatch):
+    desk, _, _ = instructed
+    folder = tmp_path / "work"
+    folder.mkdir()
+    (folder / "photo.jpg").write_bytes(b"")
+    monkeypatch.setattr(Instructions, "working_folder", staticmethod(lambda number: str(folder)))
+    monkeypatch.chdir(tmp_path)
+    assert "PATH" in mask("resize photo.jpg", desk.route_state("1")).pattern
+    assert "PATH" not in mask("resize photo.jpg", desk.route_state("2")).pattern
+
+
 @pytest.mark.spec("CNV-18")
 def test_a_cancel_of_a_typed_instructions_first_proposal_stays_inside(instructed):
     desk, channel, _ = instructed
@@ -3701,6 +3739,28 @@ def test_an_amend_at_a_routed_instructions_first_proposal_retires_no_candidate(
     desk.handle(channel, Message("1", "only the big ones"))
     (route,) = model_routes()
     assert route["status"] != "retired"
+
+
+def routed_first_line_ended_with(desk, channel, monkeypatch, tmp_path, output):
+    (run_folder := tmp_path / "run").mkdir()
+    (run_folder / "state").write_text(json.dumps({"pid": 0, "began": ""}))
+    (run_folder / "output.log").write_text(output)
+    (run_folder / "ended").write_text("0\n")
+    monkeypatch.setattr(Run, "start", staticmethod(lambda *args, **kwargs: run_folder))
+    desk.handle(channel, Message("1", "/confirm"))
+    wait_until(lambda: Instructions.get(1)["runs"])
+    desk.say_run_endings()
+
+
+@pytest.mark.spec("RTE-7", "INS-5")
+@pytest.mark.parametrize("output", ["cat: big: No such file or directory\n", ""])
+def test_a_routed_instructions_first_line_exiting_0_but_failing_retires_the_candidate(
+    instruction_desk, candidate_instruction, monkeypatch, tmp_path, output
+):
+    desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
+    routed_first_line_ended_with(desk, channel, monkeypatch, tmp_path, output)
+    (route,) = model_routes()
+    assert (route["status"], route["retired"]) == ("retired", "exited nonzero")
 
 
 @pytest.fixture
@@ -4052,6 +4112,15 @@ def test_an_ended_run_confirmed_without_an_amend_is_kept_under_what_was_asked(in
 def test_a_run_ending_with_a_nonzero_exit_is_not_kept_as_a_tool_memory(instructed, tmp_path):
     desk, channel, _ = instructed
     finished_run(tmp_path, ended=1, output="du: no such file")
+    desk.say_run_endings()
+    assert tool_memories() == []
+
+
+@pytest.mark.spec("INS-8", "INS-5")
+@pytest.mark.parametrize("output", ["du: big: No such file or directory\n", "", "du: PERMISSION DENIED\n"])
+def test_a_run_exiting_0_that_failed_is_not_kept_as_a_tool_memory(instructed, tmp_path, output):
+    desk, channel, _ = instructed
+    finished_run(tmp_path, ended=0, output=output)
     desk.say_run_endings()
     assert tool_memories() == []
 
@@ -4430,10 +4499,9 @@ def test_confirmed_undo_restores_marks_the_run_undone_and_starts_the_undo_line(u
     undoable_run(tmp_path, "run", "touch made", "rm made")
     desk.answer(Message("1", "/undo"), channel)
     desk.handle(channel, Message("1", "/confirm"))
-    wait_until(lambda: started == ["rm made"])
-    assert restored == ["run"]
-    runs = Instructions.get(1)["runs"]
-    assert runs[0]["undone"] and runs[-1]["line"] == "rm made"
+    wait_until(lambda: Instructions.get(1)["runs"][-1]["line"] == "rm made")
+    assert restored == ["run"] and started == ["rm made"]
+    assert Instructions.get(1)["runs"][0]["undone"]
 
 
 @pytest.mark.spec("INS-7")
@@ -5666,17 +5734,33 @@ def test_a_typed_instruction_keeps_its_chat_episode_marked_as_an_instruction(tal
     assert episode["instruction"] is True
 
 
-def confirmed_line_ended(desk, channel, monkeypatch, tmp_path, code):
-    (run_folder := tmp_path / "run").mkdir()
-    (run_folder / "state").write_text(json.dumps({"pid": 0, "began": ""}))
-    (run_folder / "output.log").write_text("du: no such file" if code else "4.0K\t.")
-    (run_folder / "ended").write_text(f"{code}\n")
-    monkeypatch.setattr(Run, "start", staticmethod(lambda *args, **kwargs: run_folder))
+def confirmed_line_ended(desk, channel, monkeypatch, tmp_path, code, output=None):
     asked = len(episode_statuses())
-    say(desk, channel, "/confirm")
-    wait_until(lambda: Instructions.get(1)["runs"])
+    confirmed_line_ran(desk, channel, monkeypatch, tmp_path, code, output)
     desk.say_run_endings()
     return episode_statuses()[:asked]
+
+
+def confirmed_line_ran(desk, channel, monkeypatch, tmp_path, code, output=None):
+    (run_folder := tmp_path / "run").mkdir()
+    (run_folder / "state").write_text(json.dumps({"pid": 0, "began": ""}))
+    (run_folder / "output.log").write_text(
+        output if output is not None else "du: no such file" if code else "4.0K\t."
+    )
+    (run_folder / "ended").write_text(f"{code}\n")
+    monkeypatch.setattr(Run, "start", staticmethod(lambda *args, **kwargs: run_folder))
+    say(desk, channel, "/confirm")
+    wait_until(lambda: Instructions.get(1)["runs"])
+
+
+@pytest.mark.spec("REM-1", "INS-5")
+@pytest.mark.parametrize("output", ["du: big: No such file or directory\n", ""])
+def test_a_typed_instruction_whose_line_exits_0_but_fails_fails_its_chat_episode(
+    talking, tmp_path, monkeypatch, output
+):
+    desk, channel, fake_ollama = talking
+    typed_instruction_proposed(desk, channel, fake_ollama, '{"line": "du -sh .", "does": "sizes"}')
+    assert confirmed_line_ended(desk, channel, monkeypatch, tmp_path, 0, output) == ["failed"]
 
 
 @pytest.mark.spec("REM-1", "INS-5")
@@ -5698,6 +5782,21 @@ def test_a_routed_instruction_whose_line_exits_nonzero_fails_its_chat_episode(ta
     desk, channel, fake_ollama = talking
     routed_instruction_proposed(desk, channel, fake_ollama, '{"line": "du -sh .", "does": "sizes"}')
     assert confirmed_line_ended(desk, channel, monkeypatch, tmp_path, 1) == ["failed"]
+
+
+@pytest.mark.spec("RTE-7", "INS-5")
+@pytest.mark.parametrize(("pattern", "line"), [("show jobs", "/jobs"), ("tidy up", "/instruct tidy up")])
+def test_a_routed_instruction_failing_after_a_newer_route_keeps_the_newer_candidate(
+    talking, tmp_path, monkeypatch, pattern, line
+):
+    desk, channel, fake_ollama = talking
+    routed_instruction_proposed(desk, channel, fake_ollama, '{"line": "du -sh .", "does": "sizes"}')
+    confirmed_line_ran(desk, channel, monkeypatch, tmp_path, 1)
+    route = learned_route(pattern, line)
+    desk.feedback.routed("1", pattern, line, route, datetime.datetime.now())
+    desk.say_run_endings()
+    assert stored_route(route["id"])["status"] == "candidate"
+    assert desk.feedback.last["1"].line == line
 
 
 @pytest.mark.spec("REM-1", "INS-5")

@@ -268,6 +268,14 @@ ROUTE_COMMON_WORDS = frozenset(
 NOTE_SAME_WORDS = 0.6
 NOTES_KEPT_BYTES = 20_000
 ROUTE_CORRECTION_SECONDS = 120
+FAILED_OUTPUT_WORDS = (
+    "no such file",
+    "cannot open",
+    "can't open",
+    "not a valid",
+    "permission denied",
+    "command not found",
+)
 ANSWER_COMMON_WORDS = frozenset(
     {"a", "an", "the", "is", "are", "was", "were", "what", "how", "in", "of", "to", "for", "on", "do", "does"}
     | {"i", "me", "my", "you", "it", "and", "or", "please", "tell", "about", "with", "at", "by", "be"}

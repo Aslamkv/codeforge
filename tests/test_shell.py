@@ -587,6 +587,10 @@ def test_checked_takes_its_kind_from_the_line_risk(tmp_path, line, kind):
         "command -V jq",
         "true",
         "command -v jq || true",
+        "sips -g pixelWidth a.png",
+        "sips --getProperty pixelHeight a.png",
+        "sips -g pixelWidth -g pixelHeight a.png",
+        "sips -g pixelWidth --oneLine a.png | sort",
     ],
 )
 def test_checked_reads_read_only_lines(line):
@@ -627,6 +631,15 @@ def test_checked_reads_read_only_lines(line):
         "command",
         "command rm x",
         "jq --help",
+        "sips a.png",
+        "sips -Z 100 a.png",
+        "sips -g pixelWidth -s format png a.png",
+        "sips -g pixelWidth -r 90 a.png",
+        "sips -g pixelWidth -z 10 10 a.png",
+        "sips -g all a.png -o b.png",
+        "sips -g all a.png --out b.png",
+        "sips -g all -d profile a.png",
+        "sips -s format jpeg a.png",
     ],
 )
 def test_checked_refuses_lines_that_do_more_than_read(line):

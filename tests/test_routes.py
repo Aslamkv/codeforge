@@ -79,6 +79,26 @@ def test_mask_slots_skills_and_channels_and_leaves_a_missing_path_as_words(tmp_p
 
 
 @pytest.mark.spec("RTE-2")
+def test_mask_slots_a_bare_file_name_that_exists_in_the_folder_and_leaves_a_missing_one_as_words(tmp_path):
+    (tmp_path / "photo.jpg").write_bytes(b"")
+
+    masked = mask("resize photo.jpg and other.jpg", {**KNOWN, "FOLDER": tmp_path})
+
+    assert masked.words == ("resize", "PATH", "and", "other", "jpg")
+    assert masked.values == {"PATH": ["photo.jpg"]}
+    assert slotted("sips -Z 100 photo.jpg", masked.values) == "sips -Z 100 PATH"
+    assert filled("sips -Z 100 PATH", masked.values) == "sips -Z 100 photo.jpg"
+
+
+@pytest.mark.spec("RTE-2")
+def test_mask_looks_for_a_bare_file_name_in_the_current_folder_without_one_known(tmp_path, monkeypatch):
+    (tmp_path / "notes.txt").write_text("")
+    monkeypatch.chdir(tmp_path)
+
+    assert mask("open notes.txt", KNOWN).values == {"PATH": ["notes.txt"]}
+
+
+@pytest.mark.spec("RTE-2")
 def test_filled_puts_the_values_back_in_the_slots_in_order_and_misses_a_slot_with_no_value():
     values = {"JOB": ["#3", "#12"], "PROJECT": ["@codeforge"]}
 
@@ -282,7 +302,7 @@ def test_slotted_turns_each_masked_value_in_a_line_back_into_its_slot():
 
 
 def feedback(quiet=lambda line: line.startswith("/jobs")):
-    return RouteFeedback(Routes(), lambda: KNOWN, quiet)
+    return RouteFeedback(Routes(), lambda chat: KNOWN, quiet)
 
 
 def routed(line="/jobs", **quiet):
@@ -402,7 +422,9 @@ def test_feedback_is_kept_per_chat_and_used_once(home_store):
 def test_a_quiet_instruct_deleting_or_confirmed_line_is_not_proposed(home_store):
     Routes().seed([("halt", "/stop")], NOW)
     heard = RouteFeedback(
-        Routes(deletes=lambda line: line.startswith("/forget")), lambda: KNOWN, lambda line: line == "/jobs"
+        Routes(deletes=lambda line: line.startswith("/forget")),
+        lambda chat: KNOWN,
+        lambda line: line == "/jobs",
     )
     heard.routed("quiet", "show jobs", "/jobs", None, NOW)
     heard.routed("instruct", "always be brief", "/instruct always be brief", None, NOW)
@@ -416,7 +438,7 @@ def test_a_quiet_instruct_deleting_or_confirmed_line_is_not_proposed(home_store)
 @pytest.mark.parametrize("yes", [True, False])
 def test_a_glance_learned_from_a_correction_is_proposed_and_only_a_yes_confirms_it(home_store, yes):
     Routes().apply([{"op": "add", "pattern": "hi", "line": "/jobs", "source": "correction"}], NOW)
-    heard = RouteFeedback(Routes(), lambda: KNOWN, lambda line: line == "/jobs")
+    heard = RouteFeedback(Routes(), lambda chat: KNOWN, lambda line: line == "/jobs")
     heard.routed("chat", "hi", "/jobs", Routes().find("hi"), NOW)
 
     proposed = heard.proposes("chat")
@@ -466,6 +488,31 @@ def test_a_leave_after_an_instruct_line_retires_the_candidate_and_adds_nothing(h
     (route,) = Routes().all()
     assert (route["status"], route["retired"]) == ("retired", "no")
     assert "candidate" not in heard.last and "model" not in heard.last
+
+
+@pytest.mark.spec("RTE-7", "INS-5")
+def test_a_failed_instruct_run_retires_the_candidate_while_it_is_the_last_route(home_store):
+    heard = instructed()
+
+    heard.instruction_failed("candidate", "/instruct be brief", LATER)
+
+    (route,) = Routes().all()
+    assert (route["status"], route["retired"]) == ("retired", "exited nonzero")
+    assert "candidate" not in heard.last
+
+
+@pytest.mark.spec("RTE-7", "INS-5")
+@pytest.mark.parametrize(("pattern", "line"), [("show jobs", "/jobs"), ("tidy up", "/instruct tidy up")])
+def test_a_failed_instruct_run_keeps_a_newer_routes_candidate(home_store, pattern, line):
+    heard = instructed()
+    Routes().apply([add_route(pattern=pattern, line=line)], NOW)
+    heard.routed("candidate", pattern, line, Routes().find(pattern), LATER)
+
+    heard.instruction_failed("candidate", "/instruct be brief", LATER)
+
+    assert Routes().find(pattern)["status"] == "candidate"
+    assert Routes().find("be brief")["status"] == "candidate"
+    assert heard.last["candidate"].line == line
 
 
 @pytest.mark.spec("RTE-7")
@@ -524,7 +571,7 @@ def test_a_leave_after_a_quiet_line_is_a_quiet_yes(home_store):
 @pytest.mark.parametrize("line", ["/fix", "/instruct"])
 def test_a_command_line_asking_for_its_words_is_not_proposed_and_teaches_no_route(home_store, line):
     heard = RouteFeedback(
-        Routes(), lambda: KNOWN, lambda line: False, lambda line: line in ("/fix", "/instruct")
+        Routes(), lambda chat: KNOWN, lambda line: False, lambda line: line in ("/fix", "/instruct")
     )
     heard.routed("chat", "fix it", line, None, NOW)
 
@@ -629,7 +676,7 @@ def test_routes_says_so_when_there_are_none(home_store, capsys):
 
 def kept_episode(chat="chat", text="show the weather in paris"):
     Scratchpad.write({"chat": chat, "message": text, "reply": "Sunny.", "status": "answered"}, NOW)
-    episodes = ChatEpisodes(lambda: KNOWN)
+    episodes = ChatEpisodes(lambda chat: KNOWN)
     episodes.kept(chat, "e1", text, NOW)
     return episodes
 
@@ -809,7 +856,7 @@ def test_only_the_next_message_of_the_same_chat_counts(home_store):
 
 
 def two_kept_episodes(first="show the weather in paris", second="Sunny in Paris."):
-    episodes = ChatEpisodes(lambda: KNOWN)
+    episodes = ChatEpisodes(lambda chat: KNOWN)
     ids = []
     for text, at in ((first, NOW), (second, LATER)):
         kept = Scratchpad.write(
@@ -855,7 +902,7 @@ def test_episodes_kept_before_the_last_heard_message_are_not_failed(home_store):
 def remembered_episode(chat="chat", text="how tall is everest in km"):
     memory = Memories(Retriever(None)).add("answer", text, "About 8.85 km.", ["e0"], NOW, "always")
     Scratchpad.write({"chat": chat, "message": text, "reply": "From memory", "status": "remembered"}, NOW)
-    episodes = ChatEpisodes(lambda: KNOWN)
+    episodes = ChatEpisodes(lambda chat: KNOWN)
     episodes.kept(chat, "e1", text, NOW, memory["id"])
     return episodes, memory["id"]
 

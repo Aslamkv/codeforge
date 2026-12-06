@@ -64,12 +64,18 @@ def slot_of(token, known):
         return "URL", token
     if looks_like_path(token) and Path(token).expanduser().exists():
         return "PATH", token
+    if is_bare_file_name(token) and (Path(known.get("FOLDER", ".")) / token).exists():
+        return "PATH", token
     named = [slot for slot in NAMED_SLOTS if token.lower() in lowered(known.get(slot, ()))]
     return (named[0], token.lower()) if named else (None, None)
 
 
 def looks_like_path(token):
     return "/" in token or token.startswith("~")
+
+
+def is_bare_file_name(token):
+    return re.fullmatch(r"[\w-][\w.-]*\.\w+", token) is not None
 
 
 def lowered(names):
@@ -267,7 +273,7 @@ class RouteFeedback:
         self.last = {}
 
     def routed(self, chat, text, line, route, now):
-        masked = mask(text, self.known())
+        masked = mask(text, self.known(chat))
         pattern = masked.pattern
         if not pattern:
             return
@@ -311,6 +317,12 @@ class RouteFeedback:
             return
         del self.last[chat]
         self.routes.apply(self.retired(last, "exited nonzero"), now)
+
+    def instruction_failed(self, chat, line, now):
+        last = self.last.get(chat)
+        if last is None or slotted(line, last.values) != last.line:
+            return
+        self.exited_nonzero(chat, now)
 
     def ran(self, chat, now):
         last = self.last.get(chat)
@@ -370,7 +382,7 @@ class ChatEpisodes:
         self.corrected = {}
 
     def kept(self, chat, episode_id, text, now, memory_id=""):
-        episode = KeptEpisode(episode_id, text, mask(text, self.known()).pattern, now, memory_id)
+        episode = KeptEpisode(episode_id, text, mask(text, self.known(chat)).pattern, now, memory_id)
         self.since_heard.setdefault(chat, []).append(episode)
 
     def corrects(self, chat):
@@ -391,14 +403,14 @@ class ChatEpisodes:
         kept = self.since_heard.pop(chat, [])
         in_time = kept and (now - kept[-1].at).total_seconds() <= ROUTE_CORRECTION_SECONDS
         self.corrected[chat] = kept[0].text if in_time and is_word_correction(text) else ""
-        if in_time and self.undoes(kept[0], text):
+        if in_time and self.undoes(chat, kept[0], text):
             failed(kept)
 
-    def undoes(self, first, text):
-        return is_correction(text) or self.repeats(first, text)
+    def undoes(self, chat, first, text):
+        return is_correction(text) or self.repeats(chat, first, text)
 
-    def repeats(self, first, text):
-        pattern = mask(text, self.known()).pattern
+    def repeats(self, chat, first, text):
+        pattern = mask(text, self.known(chat)).pattern
         return bool(pattern and first.pattern) and same_words(content_likeness(pattern, first.pattern))
 
 

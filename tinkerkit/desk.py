@@ -105,6 +105,7 @@ lazy from .settings import (
     CONFIRM_WORDS,
     EPISODE_GIST_CHARS,
     EXERCISE_FOLDER,
+    FAILED_OUTPUT_WORDS,
     JOB_STOP_SIGNAL,
     THREAD_MINUTES,
     THREAD_TURNS,
@@ -456,9 +457,10 @@ class FirstInstructionShell(InstructionShell):
 
 
 class RoutedInstructionShell(FirstInstructionShell):
-    def __init__(self, talk, questions, number, failed, episode_ids, unrouted):
+    def __init__(self, talk, questions, number, failed, episode_ids, unrouted, route_line):
         super().__init__(talk, questions, number, failed, episode_ids)
         self.unrouted = unrouted
+        self.route_line = route_line
 
     def confirm_question(self, channel, chat, proposed):
         return super().confirm_question(channel, chat, proposed)._replace(leaves=self.left)
@@ -479,7 +481,7 @@ class RoutedInstructionShell(FirstInstructionShell):
         pass
 
     def carried(self, proposed):
-        return super().carried(proposed) | {"routed": True}
+        return super().carried(proposed) | {"routed": self.route_line}
 
 
 def do_nothing():
@@ -803,10 +805,8 @@ class Desk:
         self.questions = Questions()
         self.routes = Routes(deletes=line_deletes)
         self.routes.seed(seed_routes())
-        self.feedback = RouteFeedback(
-            self.routes, lambda: route_names(self.channels), quiet_line, asks_for_words
-        )
-        self.episodes = ChatEpisodes(lambda: route_names(self.channels))
+        self.feedback = RouteFeedback(self.routes, self.route_state, quiet_line, asks_for_words)
+        self.episodes = ChatEpisodes(self.route_state)
         self.told_episodes = {}
         self.exits = threading.local()
         self.lock, self.talk = (
@@ -815,7 +815,7 @@ class Desk:
                 commands_brief(),
                 pausing_jobs=answering,
                 routes=self.routes,
-                known=lambda: route_names(self.channels),
+                known=self.route_state,
                 feedback=self.feedback,
                 episodes=self.episodes,
             ),
@@ -958,12 +958,13 @@ class Desk:
             self.send_in_chat(run["chat"], made_files(run["folder"], end))
             Instructions.said(number, "output", end.output)
             episode = Shell.kept(run["chat"], run, end.code, end.output)
-            if end.code != 0:
+            worked = run_worked(run["line"], end)
+            if not worked:
                 for episode_id in run.get("episodes", []):
                     Scratchpad.fail(episode_id)
             if run.get("routed"):
-                self.routed_instruction_ended(run["chat"], end.code)
-            if end.code == 0 and "undoes" not in run and not run.get("at_once"):
+                self.routed_instruction_ended(run["chat"], run["routed"], worked, end.code)
+            if worked and "undoes" not in run and not run.get("at_once"):
                 folder = Path(Instructions.working_folder(number)).expanduser()
                 keep_tool_memory(run["corrected"] or run["asked"], run["line"], [episode["id"]], folder)
             Instructions.posted(number, run["folder"])
@@ -1393,11 +1394,20 @@ class Desk:
         self.episodes.fail(chat)
         self.feedback.exited_nonzero(chat, datetime.datetime.now())
 
-    def routed_instruction_ended(self, chat, code):
-        if code == 0:
+    def routed_instruction_ended(self, chat, route_line, worked, code):
+        if worked:
             self.feedback.ran(chat, datetime.datetime.now())
         elif isinstance(code, int):
-            self.feedback.exited_nonzero(chat, datetime.datetime.now())
+            self.feedback.instruction_failed(chat, route_line, datetime.datetime.now())
+
+    def route_state(self, chat):
+        return route_names(self.channels) | {"FOLDER": self.chat_folder(chat)}
+
+    def chat_folder(self, chat):
+        mode = self.inside.get(chat)
+        if isinstance(mode, InsideInstruction):
+            return Path(Instructions.working_folder(mode.number)).expanduser()
+        return Path.cwd()
 
     def said_match(self, text):
         matched = (
@@ -1411,9 +1421,13 @@ class Desk:
         if not question or not question.wanted:
             return message
         wanted = self.questions.answered(channel, message.chat).wanted
-        if message.text.startswith("/"):
+        if message.text.startswith("/") or self.is_new_request(message.text):
             return message
         return Message(message.chat, f"/{wanted} {message.text}", message.sender, message.id)
+
+    def is_new_request(self, text):
+        matched = self.said_match(text)
+        return bool(matched) and matched.line != CHAT_CONFIRM
 
     def replied(self, channel, message, line):
         if self.feedback.proposes(message.chat):
@@ -1697,7 +1711,9 @@ class Desk:
 
         failed = self.episode_failer(message.chat)
         episode_ids = self.episode_ids(message.chat)
-        shell = RoutedInstructionShell(self.talk, self.questions, mode.number, failed, episode_ids, unrouted)
+        shell = RoutedInstructionShell(
+            self.talk, self.questions, mode.number, failed, episode_ids, unrouted, message.text
+        )
         mode.propose_in(shell, self, channel, request)
 
     def episode_failer(self, chat):
@@ -2734,7 +2750,7 @@ class Talk:
         commands,
         pausing_jobs=contextlib.nullcontext,
         routes=None,
-        known=dict,
+        known=lambda chat: {},
         feedback=None,
         episodes=None,
     ):
@@ -2878,7 +2894,7 @@ class Talk:
             return amend_turns(*amended) + asked, None
         if answering:
             return asked, None
-        matched = self.routes.match(message.text, self.known())
+        matched = self.routes.match(message.text, self.known(message.chat))
         if not matched:
             return asked, None
         self.used_routes[id(message)] = matched.route
@@ -3344,6 +3360,13 @@ class Unanswered(str):
 
 def reply_teaches(reply):
     return bool(reply) and not isinstance(reply[0], (Unanswered, Remembered))
+
+
+def run_worked(line, end):
+    output = (end.output or "").lower()
+    said_it_failed = any(word in output for word in FAILED_OUTPUT_WORDS)
+    printed_nothing_it_was_asked_to_read = Checked.read_only(line) and not output.strip()
+    return end.code == 0 and not said_it_failed and not printed_nothing_it_was_asked_to_read
 
 
 def keep_tool_memory(request, line, sources, folder):
