@@ -231,7 +231,11 @@ RESEARCH_EXCERPT_CHARS = 16000
 EPISODE_FOUND_CHARS = 1200
 EPISODE_GIST_CHARS = 200
 EPISODES_KEPT_BYTES = 1_000_000
+MEMORIES_KEPT_BYTES = 1_000_000
 RETIRED_KEPT_BYTES = 1_000_000
+JOBS_KEPT_BYTES = 5_000_000
+INSTRUCTIONS_KEPT_BYTES = 2_000_000_000
+LOG_ZIPS_KEPT_BYTES = 50_000_000
 THREAD_TURNS = 4
 THREAD_MINUTES = 30
 CONFIRM_WORDS = ("yes", "y", "ok", "okay", "sure", "yep", "yeah", "go ahead", "do it")
@@ -243,7 +247,6 @@ DREAM_IDLE_SECONDS = 300
 DREAM_PROPOSAL_HOLD_SECONDS = 600
 JOB_START_TRIES = 3
 DREAM_BATCH_EPISODES = 12
-DREAM_FORGET_DAYS = 60
 DREAM_KEEP_STRENGTH = 3
 REFLECT_EPISODES = 20
 REFLECT_GAPS = 10
@@ -428,8 +431,12 @@ class Home:
         return cls.root / "jobs" / str(number)
 
     @classmethod
+    def instruction_folder(cls, number):
+        return cls.root / "instruction" / str(number)
+
+    @classmethod
     def run_folder(cls, number):
-        folder = cls.root / "instruction" / str(number)
+        folder = cls.instruction_folder(number)
         folder.mkdir(parents=True, exist_ok=True)
         run = 1
         while True:

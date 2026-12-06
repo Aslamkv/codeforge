@@ -1,9 +1,18 @@
 import json
 from typing import NamedTuple
+lazy import shutil
 
-from ..settings import RETIRED_KEPT_BYTES, Home
+from ..settings import (
+    INSTRUCTIONS_KEPT_BYTES,
+    JOBS_KEPT_BYTES,
+    LOG_ZIPS_KEPT_BYTES,
+    RETIRED_KEPT_BYTES,
+    Home,
+)
 from .memories import Memories, Traits
 from .routes import Routes
+lazy from ..instructions import INSTRUCTIONS, Instructions
+lazy from ..jobs import JOBS, WAITING
 
 
 class Compacted(NamedTuple):
@@ -80,7 +89,9 @@ class Housekeeping:
         )
         size = sum(one.size for one in retired)
         stubbed, size = self.stubbed(retired, size)
-        return stubbed + self.deleted(retired, size)
+        return (
+            stubbed + self.deleted(retired, size) + [change for kept in KEPT for change in kept.compacted()]
+        )
 
     def stubbed(self, retired, size):
         changes = []
@@ -105,3 +116,97 @@ class Housekeeping:
             size -= one.size
             changes.append(one.compacted("delete"))
         return changes
+
+
+class KeptSpace:
+    name = ""
+
+    def compacted(self):
+        entries = sorted(self.entries(), key=self.at)
+        size = sum(self.size(entry) for entry in entries)
+        changes = []
+        for entry in entries:
+            if size <= self.budget():
+                break
+            size -= self.size(entry)
+            self.delete(entry)
+            changes.append(Compacted(self.name, self.id(entry), "delete"))
+        return changes
+
+
+class KeptJobs(KeptSpace):
+    name = "job"
+
+    def budget(self):
+        return JOBS_KEPT_BYTES
+
+    def entries(self):
+        return [
+            job for job in Home.store().items(JOBS.collection).values() if job.get("state") not in WAITING
+        ]
+
+    def at(self, job):
+        return job.get("updated", "")
+
+    def size(self, job):
+        return len(json.dumps(job))
+
+    def delete(self, job):
+        JOBS.delete(job["number"])
+
+    def id(self, job):
+        return str(job["number"])
+
+
+class KeptLogZips(KeptSpace):
+    name = "log zip"
+
+    def budget(self):
+        return LOG_ZIPS_KEPT_BYTES
+
+    def entries(self):
+        return list(Home.root.glob(Home.tinker_log_archive("*").name))
+
+    def at(self, path):
+        return path.name
+
+    def size(self, path):
+        return path.stat().st_size
+
+    def delete(self, path):
+        path.unlink(missing_ok=True)
+
+    def id(self, path):
+        return path.name
+
+
+class KeptInstructions(KeptSpace):
+    name = "instruction"
+
+    def budget(self):
+        return INSTRUCTIONS_KEPT_BYTES
+
+    def entries(self):
+        older = INSTRUCTIONS.newest()[1:]
+        live = {entry["number"] for entry in Instructions.live()}
+        return [entry for entry in older if entry["number"] not in live]
+
+    def at(self, entry):
+        return entry["number"]
+
+    def size(self, entry):
+        return sum(path.stat().st_size for path in self.folder(entry).rglob("*") if path.is_file())
+
+    def delete(self, entry):
+        shutil.rmtree(self.folder(entry), ignore_errors=True)
+        INSTRUCTIONS.delete(entry["number"])
+
+    def id(self, entry):
+        return str(entry["number"])
+
+    @staticmethod
+    def folder(entry):
+        return Home.instruction_folder(entry["number"])
+
+
+KEPT = (KeptJobs(), KeptLogZips(), KeptInstructions())

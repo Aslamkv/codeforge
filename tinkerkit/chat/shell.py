@@ -2,6 +2,7 @@ import os
 import re
 import shlex
 from collections import namedtuple
+from functools import cache
 lazy import shutil
 lazy import subprocess
 lazy from pathlib import Path
@@ -27,6 +28,8 @@ CANT_BE_UNDONE = "can't be undone"
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
 WORD = re.compile(r"[\w.+-]+")
 SYSTEM_FOLDERS = frozenset(["/bin", "/sbin", "/usr/bin", "/usr/sbin"])
+WORDS_FILE = "/usr/share/dict/words"
+TLDR_TIMEOUT = 10
 SHELL_BUILTINS_AND_KEYWORDS = frozenset(
     "cd export source . alias unset set eval exec echo printf test [ [[ if for while until case function"
     " { ( ! time true false pwd read type command builtin trap wait kill ulimit umask pushd popd history"
@@ -106,19 +109,20 @@ class Checked:
         risky = {RootRisk: RootLine, UndoneRisk: UndoneLine}.get(type(LineRisk.of(line, folder)))
         if risky:
             return risky(line)
-        if not cls.read_only(line):
-            return PlainLine(line)
-        if cls.shaped_like(line, Path(folder), known):
-            return AtOnceLine(line)
-        return ReadOnlyLine(line)
+        guess, at_once = (
+            (ReadOnlyLine, AtOnceReadOnlyLine) if cls.read_only(line) else (PlainLine, AtOnceLine)
+        )
+        return (at_once if cls.shaped_like(line, Path(folder), known) else guess)(line)
 
     @classmethod
     def shaped_like(cls, line, folder, known):
         shape = cls.shape(line, folder)
-        return any(cls.shape(other, folder) == shape for other in known)
+        return shape is not None and any(cls.shape(other, folder) == shape for other in known)
 
     @classmethod
     def shape(cls, line, folder):
+        if "$(" in line or "`" in line:
+            return None
         try:
             found = commands(line)
         except ValueError:
@@ -220,11 +224,17 @@ class ReadOnlyLine(PlainLine):
         return ""
 
 
-class AtOnceLine(ReadOnlyLine):
+class AtOnceLine(PlainLine):
     def offered(self, shell, channel, chat, proposed):
+        if proposed["touches"] and proposed["undo"] == CANT_BE_UNDONE:
+            return super().offered(shell, channel, chat, proposed)
         proposed["at_once"] = True
         shell.start_at_once(channel, chat, proposed)
         return shell.running(proposed)
+
+
+class AtOnceReadOnlyLine(AtOnceLine, ReadOnlyLine):
+    pass
 
 
 class UndoneLine(PlainLine):
@@ -283,20 +293,13 @@ class Shell:
             + remembered_part(recalled)
             + recalled_tool_rule(recalled)
         )
-        level = reviewed_level(latest)
+        level = unreviewed_level(latest)
+        turns = probed(thread, recalled)
         try:
-            data = json_answer(
-                self.talk.ask(
-                    channel,
-                    message.chat,
-                    [
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": thread_text(probed(thread, recalled))},
-                    ],
-                    COMMAND_NAMING_MAX_TOKENS,
-                    level,
-                )
-            )
+            data = self.proposal_answer(channel, message.chat, system, turns, level)
+            if data is None:
+                json_only = {"said": "format", "text": Prompts.COMMAND_JSON_ONLY}
+                data = self.proposal_answer(channel, message.chat, system, [*turns, json_only], level)
         except OllamaError as exc:
             self.gave_no_line(channel, message.chat)
             return md(t"⚠️ **The model did not answer:** {first_words(exc)}")
@@ -318,6 +321,17 @@ class Shell:
         }
         known = [item["text"] for item in recalled if item.get("kind") == "tool"]
         return Checked.of(line, self.folder, known).offer(self, channel, message.chat, proposed)
+
+    def proposal_answer(self, channel, chat, system, turns, level):
+        return json_answer(
+            self.talk.ask(
+                channel,
+                chat,
+                [{"role": "system", "content": system}, {"role": "user", "content": thread_text(turns)}],
+                COMMAND_NAMING_MAX_TOKENS,
+                level,
+            )
+        )
 
     def gave_no_line(self, channel, chat):
         self.questions.answered(channel, chat)
@@ -459,13 +473,25 @@ def probed(thread, recalled):
 
 def probe_turns(request, recalled):
     used = {word for item in recalled if item.get("kind") == "tool" for word in WORD.findall(item["text"])}
-    names = dict.fromkeys(word for word in WORD.findall(request) if word not in used and is_own_program(word))
+    names = dict.fromkeys(
+        word for word in WORD.findall(request) if word not in used and is_probed_program(word)
+    )
     return [{"said": "probe", "text": text} for text in map(probe_text, names) if text]
 
 
-def is_own_program(word):
+def is_probed_program(word):
     found = shutil.which(word)
-    return found is not None and str(Path(found).parent) not in SYSTEM_FOLDERS
+    if found is None:
+        return False
+    return str(Path(found).parent) not in SYSTEM_FOLDERS or word.lower() not in english_words(WORDS_FILE)
+
+
+@cache
+def english_words(path):
+    try:
+        return frozenset(Path(path).read_text(errors="replace").lower().split())
+    except OSError:
+        return frozenset()
 
 
 def probe_text(name):
@@ -473,7 +499,19 @@ def probe_text(name):
         probe = SkillLearner.probe(name)
     except SystemExit:
         return ""
-    return f"Program: {name}\nHelp:\n{help_cut(probe.help) or 'none'}"
+    return f"Program: {name}\nHelp:\n{help_cut(tldr_page(name) or probe.help) or 'none'}"
+
+
+def tldr_page(name):
+    if shutil.which("tldr") is None:
+        return ""
+    try:
+        found = subprocess.run(
+            ["tldr", name], capture_output=True, text=True, timeout=TLDR_TIMEOUT, check=False
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return ""
+    return found.stdout.strip() if found.returncode == 0 else ""
 
 
 def help_cut(help_text):
@@ -560,8 +598,8 @@ def text_of(output):
     return output.decode(errors="replace") if isinstance(output, bytes) else (output or "")
 
 
-def reviewed_level(text, thread=""):
-    level, _ = RequestReview(calls_log()).level(text, thread=thread)
+def unreviewed_level(text):
+    level, _ = RequestReview(calls_log()).without_review(text)
     return level
 
 

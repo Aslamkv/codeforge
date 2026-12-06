@@ -69,13 +69,19 @@ class Instructions:
         undoes = {"undoes": proposed["undoes"]} if "undoes" in proposed else {}
         at_once = {"at_once": True} if proposed.get("at_once") else {}
         episodes = {"episodes": proposed["episodes"]} if proposed.get("episodes") else {}
+        routed = {"routed": True} if proposed.get("routed") else {}
         return INSTRUCTIONS.update(
             number,
             lambda entry: dict(
                 entry,
                 runs=[
                     *entry["runs"],
-                    run | {"corrected": corrected_request(entry["thread"])} | undoes | at_once | episodes,
+                    run
+                    | {"corrected": corrected_request(entry["thread"])}
+                    | undoes
+                    | at_once
+                    | episodes
+                    | routed,
                 ],
             ),
         )

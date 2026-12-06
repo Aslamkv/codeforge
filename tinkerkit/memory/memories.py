@@ -193,6 +193,17 @@ class Memories:
         Home.store().put(self.MEMORIES, memory["id"], memory)
         return memory
 
+    def confirm(self, memory, sources, now=None):
+        return self.update(
+            memory["id"],
+            {
+                "strength": memory["strength"] + 1,
+                "last_seen": stamp(now),
+                "sources": memory["sources"]
+                + [source for source in sources if source not in memory["sources"]],
+            },
+        )
+
     def add_starter_tools(self):
         stored = Home.store().items(self.MEMORIES).values()
         kept = {memory["text"] for memory in stored if memory["kind"] == "tool"}

@@ -44,8 +44,8 @@ from .chat.shell import (
     first_words,
     in_shell,
     remembered_part,
-    reviewed_level,
     thread_reply,
+    unreviewed_level,
 )
 from .commands import (
     BY_NAME,
@@ -83,6 +83,7 @@ from .memory.routes import CANCEL as CHAT_CANCEL
 from .memory.routes import CONFIRM as CHAT_CONFIRM
 from .memory.routes import (
     INSTRUCT,
+    NO_ACTION,
     PROPOSAL_ANSWERS,
     ChatEpisodes,
     NoRoutes,
@@ -407,7 +408,7 @@ class InstructionShell(Shell):
     def run(self, channel, chat, proposed):
         line = proposed["line"]
         try:
-            run_folder = Run.start(self.number, line, str(self.folder), self.backed_up(proposed))
+            run_folder = Run.start(self.number, line, str(self.folder), proposed["touches"])
         except OSError as error:
             channel.show(
                 chat,
@@ -419,10 +420,6 @@ class InstructionShell(Shell):
             return
         Instructions.ran(self.number, run_folder, chat, self.carried(proposed))
         channel.show(chat, proposed["shown"], f"▶️ **Running** `{line}` …", done=True)
-
-    @staticmethod
-    def backed_up(proposed):
-        return () if proposed.get("at_once") else proposed["touches"]
 
     def carried(self, proposed):
         return proposed
@@ -470,12 +467,19 @@ class RoutedInstructionShell(FirstInstructionShell):
         super().drop(channel, chat, proposed, cancel)
         self.unrouted()
 
+    def gave_no_line(self, channel, chat):
+        super().gave_no_line(channel, chat)
+        self.once_shown = self.left
+
     def left(self):
         self.failed()
         self.unrouted()
 
     def keep_episode(self, *answered):
         pass
+
+    def carried(self, proposed):
+        return super().carried(proposed) | {"routed": True}
 
 
 def do_nothing():
@@ -799,7 +803,9 @@ class Desk:
         self.questions = Questions()
         self.routes = Routes(deletes=line_deletes)
         self.routes.seed(seed_routes())
-        self.feedback = RouteFeedback(self.routes, lambda: route_names(self.channels), quiet_line)
+        self.feedback = RouteFeedback(
+            self.routes, lambda: route_names(self.channels), quiet_line, asks_for_words
+        )
         self.episodes = ChatEpisodes(lambda: route_names(self.channels))
         self.told_episodes = {}
         self.exits = threading.local()
@@ -955,8 +961,11 @@ class Desk:
             if end.code != 0:
                 for episode_id in run.get("episodes", []):
                     Scratchpad.fail(episode_id)
+            if run.get("routed"):
+                self.routed_instruction_ended(run["chat"], end.code)
             if end.code == 0 and "undoes" not in run and not run.get("at_once"):
-                keep_memory("tool", run["corrected"] or run["asked"], run["line"], [episode["id"]])
+                folder = Path(Instructions.working_folder(number)).expanduser()
+                keep_tool_memory(run["corrected"] or run["asked"], run["line"], [episode["id"]], folder)
             Instructions.posted(number, run["folder"])
 
     @staticmethod
@@ -1217,7 +1226,7 @@ class Desk:
             channel.delete(message.chat, message.id)
         if self.settle(channel, message, command):
             return
-        if command in COMMANDS_ASKING_FOR_WORDS and len(message.text.split()) == 1:
+        if asks_for_words(message.text):
             self.questions.ask(channel, message.chat, Question(wanted=command))
             channel.ask_for(message.chat, *words_asked(command))
             return
@@ -1383,6 +1392,12 @@ class Desk:
     def routed_line_failed(self, chat):
         self.episodes.fail(chat)
         self.feedback.exited_nonzero(chat, datetime.datetime.now())
+
+    def routed_instruction_ended(self, chat, code):
+        if code == 0:
+            self.feedback.ran(chat, datetime.datetime.now())
+        elif isinstance(code, int):
+            self.feedback.exited_nonzero(chat, datetime.datetime.now())
 
     def said_match(self, text):
         matched = (
@@ -2488,8 +2503,12 @@ def is_self_view(line):
     return bool(command_of(line)) and " ".join(command_words(line)[:2]) in SELF_VIEWS
 
 
+def asks_for_words(line):
+    return command_of(line) in COMMANDS_ASKING_FOR_WORDS and len(line.split()) == 1
+
+
 def quiet_line(line):
-    return line == "none" or bool(command_of(line)) and kind_of(command_words(line)) == "glance"
+    return line == NO_ACTION or bool(command_of(line)) and kind_of(command_words(line)) == "glance"
 
 
 def glance_in_sentence(reply):
@@ -2762,7 +2781,7 @@ class Talk:
         if not (reply and isinstance(reply[0], Cut)):
             (keep or self.keep_episode)(message, reply, lines, route)
             if on_command and len(lines) <= 1 and reply_teaches(reply):
-                line = lines[0] if lines else "none"
+                line = lines[0] if lines else NO_ACTION
                 self.feedback.routed(message.chat, learned_text, line, route, datetime.datetime.now())
         if lines:
             for shown in note or []:
@@ -2866,7 +2885,7 @@ class Talk:
         return asked, matched.line
 
     def learned_reply(self, channel, message, asked, memories, state, thread, tokens, line):
-        if line == "none":
+        if line == NO_ACTION:
             return self.answered(channel, message, asked, memories, state, thread, tokens)
         if line.split()[0] == INSTRUCT:
             return instruct_line(message)
@@ -2953,7 +2972,7 @@ class Talk:
 
     def answered(self, channel, message, asked, memories, state, thread, tokens, prompt=Prompts.CHAT_SYSTEM):
         recalled = unanswered(memories, message.text, memories.recall(message.text))
-        level = reviewed_level(message.text, thread)
+        level = unreviewed_level(message.text)
         system = (
             prompt.format(style=channel.STYLE, state=state_part(state.everyday()))
             + traits_part(message.text)
@@ -3199,7 +3218,7 @@ def routed_name(name):
 
 
 def holds_a_placeholder(line):
-    words = (word.strip("\"'") for word in line.split()[1:])
+    words = (word.strip("\"'").lstrip("@#") for word in line.split()[1:])
     return bool(SYNOPSIS_PART_RE.search(line)) or any(
         word in placeholders(command_of(line)) for word in words
     )
@@ -3327,8 +3346,29 @@ def reply_teaches(reply):
     return bool(reply) and not isinstance(reply[0], (Unanswered, Remembered))
 
 
-def keep_memory(kind, gist, text, sources):
-    Memories(Retriever(Embeddings.configured())).add(kind, gist=gist, text=text, sources=sources)
+def keep_tool_memory(request, line, sources, folder):
+    memories = Memories(Retriever(Embeddings.configured()))
+    gist = paths_named(request, folder)
+    alike = next(iter(alike_tool_memories(memories, line, folder)), None)
+    if alike:
+        memories.confirm(alike, sources)
+    else:
+        memories.add("tool", gist=gist, text=line, sources=sources)
+
+
+def paths_named(request, folder):
+    return re.sub(r"\S+", lambda word: "PATH" if Checked.is_path(word[0], folder) else word[0], request)
+
+
+def alike_tool_memories(memories, line, folder):
+    shape = Checked.shape(line, folder)
+    if shape is None:
+        return []
+    return [
+        memory
+        for memory in memories.living()
+        if memory["kind"] == "tool" and Checked.shape(memory["text"], folder) == shape
+    ]
 
 
 def remembered_answer(request):

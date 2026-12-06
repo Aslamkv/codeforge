@@ -7,6 +7,11 @@ from tinkerkit.prompts import Part, Prompts, PromptTooLarge, Reply
 from tinkerkit.settings import MIN_TRIMMED_PROSE_CHARS
 from tinkerkit.workspace import Toolchain
 
+VAGUE_ROUTE = (
+    "A request too vague to act on, naming no particular file, folder, program or setting, is `none`, "
+    "so Tinker asks what is meant. "
+)
+
 
 @pytest.mark.spec("PRM-1")
 def test_reply_drops_thinking_and_whitespace():
@@ -388,6 +393,15 @@ def test_the_route_prompt_asks_for_only_the_command_names_or_none():
     assert "how to do anything else is `none`" not in route
     assert "(`/help` for `how do I learn a skill?`)" in route
     assert route.index("how to use one of Tinker's commands") < route.index("only the command names")
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_sends_a_request_naming_nothing_to_act_on_to_none():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/fix — repair a build")
+    vague = route.index(VAGUE_ROUTE)
+    assert (
+        route.index("`none` is only for wanting words alone") < vague < route.index("only the command names")
+    )
 
 
 @pytest.mark.spec("CNV-18")

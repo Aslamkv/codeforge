@@ -1,15 +1,25 @@
 import datetime
 import json
+import os
 
 import pytest
 
 from tinkerkit.memory.housekeeping import Compacted, Housekeeping
 from tinkerkit.memory.memories import Memories, Traits
 from tinkerkit.memory.routes import Routes
-from tinkerkit.settings import RETIRED_KEPT_BYTES
+from tinkerkit.settings import (
+    INSTRUCTIONS_KEPT_BYTES,
+    JOBS_KEPT_BYTES,
+    LOG_ZIPS_KEPT_BYTES,
+    RETIRED_KEPT_BYTES,
+    Home,
+)
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 BUDGET = "tinkerkit.memory.housekeeping.RETIRED_KEPT_BYTES"
+JOBS_BUDGET = "tinkerkit.memory.housekeeping.JOBS_KEPT_BYTES"
+ZIPS_BUDGET = "tinkerkit.memory.housekeeping.LOG_ZIPS_KEPT_BYTES"
+INSTRUCTIONS_BUDGET = "tinkerkit.memory.housekeeping.INSTRUCTIONS_KEPT_BYTES"
 
 
 def stamp(day):
@@ -185,3 +195,141 @@ def test_a_retired_route_stub_still_drops_an_add_of_the_same_pattern_and_line(ho
     assert Housekeeping().compact() == [Compacted("route", "r1", "stub")]
     assert home_store.get("routes", "r1")["history"] == []
     assert Routes().apply([add], NOW) == []
+
+
+def job(number, day, state="finished"):
+    return {"number": number, "state": state, "argv": ["make"], "output": "o" * 200, "updated": stamp(day)}
+
+
+def put_jobs(store, *jobs):
+    for one in jobs:
+        store.put("jobs", str(one["number"]), one)
+
+
+def log_zip(stamp_text, size):
+    path = Home.tinker_log_archive(stamp_text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"z" * size)
+    return path
+
+
+def test_the_jobs_kept_space_is_five_million_bytes():
+    assert JOBS_KEPT_BYTES == 5_000_000
+
+
+def test_the_log_zips_kept_space_is_fifty_megabytes():
+    assert LOG_ZIPS_KEPT_BYTES == 50_000_000
+
+
+@pytest.mark.spec("DRM-14")
+def test_ended_jobs_within_their_space_are_not_deleted(home_store):
+    put_jobs(home_store, job(1, 3), job(2, 4, state="stopped"), job(3, 5, state="archived"))
+
+    assert Housekeeping().compact() == []
+    assert home_store.get("jobs", "1") == job(1, 3)
+
+
+@pytest.mark.spec("DRM-14")
+def test_ended_jobs_are_deleted_oldest_updated_first_until_they_fit(home_store, monkeypatch):
+    jobs = job(1, 6), job(2, 2, state="stopped"), job(3, 4, state="archived")
+    put_jobs(home_store, *jobs)
+    monkeypatch.setattr(JOBS_BUDGET, size(jobs[0]))
+
+    assert Housekeeping().compact() == [Compacted("job", "2", "delete"), Compacted("job", "3", "delete")]
+    assert home_store.get("jobs", "1") == jobs[0]
+    assert home_store.get("jobs", "2") is None
+    assert home_store.get("jobs", "3") is None
+
+
+@pytest.mark.spec("DRM-14")
+def test_queued_running_and_paused_jobs_are_never_deleted(home_store, monkeypatch):
+    waiting = job(1, 1, state="running"), job(2, 2, state="queued"), job(3, 3, state="paused")
+    put_jobs(home_store, *waiting)
+    monkeypatch.setattr(JOBS_BUDGET, 0)
+
+    assert Housekeeping().compact() == []
+    assert [home_store.get("jobs", str(one["number"])) for one in waiting] == list(waiting)
+
+
+@pytest.mark.spec("DRM-14", "LOG-2")
+def test_log_zips_within_their_space_are_not_deleted(home_store, monkeypatch):
+    kept = log_zip("20261111-120000-42", 100)
+    monkeypatch.setattr(ZIPS_BUDGET, 100)
+
+    assert Housekeeping().compact() == []
+    assert kept.exists()
+
+
+@pytest.mark.spec("DRM-14", "LOG-2")
+def test_log_zips_are_deleted_oldest_stamp_first_until_they_fit(home_store, monkeypatch):
+    newest = log_zip("20261113-120000-42", 100)
+    oldest = log_zip("20261111-120000-42", 100)
+    middle = log_zip("20261112-120000-42", 100)
+    monkeypatch.setattr(ZIPS_BUDGET, 150)
+
+    assert Housekeeping().compact() == [
+        Compacted("log zip", oldest.name, "delete"),
+        Compacted("log zip", middle.name, "delete"),
+    ]
+    assert [newest.exists(), oldest.exists(), middle.exists()] == [True, False, False]
+
+
+def instruction(store, number, size, live=False):
+    folder = Home.root / "instruction" / str(number)
+    run = folder / "1"
+    run.mkdir(parents=True)
+    run.joinpath("state").write_text(json.dumps({"pid": os.getpid() if live else 0, "began": None}))
+    run.joinpath("output.log").write_bytes(b"o" * size)
+    entry = {"number": number, "line": "make", "runs": [{"folder": str(run)}]}
+    store.put("instructions", str(number), entry)
+    return folder
+
+
+def instruction_size(folder):
+    return sum(path.stat().st_size for path in folder.rglob("*") if path.is_file())
+
+
+def test_the_instructions_kept_space_is_two_gigabytes():
+    assert INSTRUCTIONS_KEPT_BYTES == 2_000_000_000
+
+
+@pytest.mark.spec("DRM-14")
+def test_instructions_within_their_space_are_not_deleted(home_store):
+    folders = instruction(home_store, 1, 100), instruction(home_store, 2, 100)
+
+    assert Housekeeping().compact() == []
+    assert [folder.exists() for folder in folders] == [True, True]
+
+
+@pytest.mark.spec("DRM-14")
+def test_instructions_are_deleted_lowest_number_first_until_they_fit(home_store, monkeypatch):
+    oldest, middle, newest = (instruction(home_store, number, 100) for number in (1, 2, 3))
+    monkeypatch.setattr(INSTRUCTIONS_BUDGET, instruction_size(middle))
+
+    assert Housekeeping().compact() == [Compacted("instruction", "1", "delete")]
+    assert [oldest.exists(), middle.exists(), newest.exists()] == [False, True, True]
+    assert home_store.get("instructions", "1") is None
+    assert home_store.get("instructions", "2") is not None
+
+
+@pytest.mark.spec("DRM-14")
+def test_the_newest_instruction_and_one_with_a_live_run_are_never_deleted(home_store, monkeypatch):
+    live = instruction(home_store, 1, 100, live=True)
+    ended = instruction(home_store, 2, 100)
+    newest = instruction(home_store, 3, 100)
+    monkeypatch.setattr(INSTRUCTIONS_BUDGET, 0)
+
+    assert Housekeeping().compact() == [Compacted("instruction", "2", "delete")]
+    assert [live.exists(), ended.exists(), newest.exists()] == [True, False, True]
+    assert home_store.get("instructions", "1") is not None
+    assert home_store.get("instructions", "3") is not None
+
+
+@pytest.mark.spec("DRM-14")
+def test_an_instruction_without_a_folder_takes_no_space(home_store, monkeypatch):
+    home_store.put("instructions", "1", {"number": 1, "line": "make", "runs": []})
+    instruction(home_store, 2, 100)
+    monkeypatch.setattr(INSTRUCTIONS_BUDGET, 0)
+
+    assert Housekeeping().compact() == []
+    assert home_store.get("instructions", "1") is not None

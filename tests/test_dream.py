@@ -1917,12 +1917,17 @@ def test_merge_traits_groups_by_words_when_meaning_finds_them_apart(home_store, 
     assert len(asked) == 1
 
 
+def memory_bytes(*kept):
+    return sum(len(json.dumps(stored(memory["id"]))) for memory in kept)
+
+
 @pytest.mark.spec("DRM-5")
-def test_decay_retires_a_faded_memory_and_prunes_old_episodes(home_store, monkeypatch):
-    faded = remembered("old", "Old.", now=LONG_AGO)
+def test_decay_retires_the_least_used_memory_over_the_budget_and_prunes_old_episodes(home_store, monkeypatch):
     strong = remembered("strong", "Strong.", now=LONG_AGO, strength=3)
-    recalled = remembered("recalled", "Recalled.", now=LONG_AGO, last_recalled=EARLIER.isoformat())
-    fresh = remembered("fresh", "Fresh.", now=EARLIER)
+    used = remembered("used", "Used.", now=LONG_AGO, recalled=2)
+    least = remembered("least", "Least.", now=LONG_AGO)
+    newer = remembered("newer", "Newer.", now=EARLIER)
+    monkeypatch.setattr(dream_module, "MEMORIES_KEPT_BYTES", memory_bytes(strong, used, newer))
     old, young = episode(), episode()
     Scratchpad.dreamt([old["id"]], LONG_AGO)
     Scratchpad.dreamt([young["id"]], EARLIER)
@@ -1930,27 +1935,41 @@ def test_decay_retires_a_faded_memory_and_prunes_old_episodes(home_store, monkey
     monkeypatch.setattr(memory_views, "EPISODES_KEPT_BYTES", young_size)
     asked = replying(monkeypatch)
     dream().decay(NOW)
-    assert stored(faded["id"])["retired"] == "faded"
-    assert [memory["id"] for memory in memories().living()] == [strong["id"], recalled["id"], fresh["id"]]
+    assert stored(least["id"])["retired"] == "faded"
+    assert [memory["id"] for memory in memories().living()] == [strong["id"], used["id"], newer["id"]]
     assert list(Home.store().items(Scratchpad.EPISODES)) == [young["id"]]
-    assert dream_events() == [{"step": "decay", "change": "retire", "id": faded["id"], "gist": "old"}]
+    assert dream_events() == [{"step": "decay", "change": "retire", "id": least["id"], "gist": "least"}]
     assert asked == []
 
 
 @pytest.mark.spec("DRM-5")
-def test_decay_retires_answers_once_they_expire(home_store):
+def test_decay_keeps_old_memories_within_the_budget_and_never_retires_strong_ones(home_store, monkeypatch):
+    old = remembered("old", "Old.", now=LONG_AGO)
+    strong = remembered("strong", "Strong.", now=LONG_AGO, strength=3)
+    dream().decay(NOW)
+    assert [memory["id"] for memory in memories().living()] == [old["id"], strong["id"]]
+    monkeypatch.setattr(dream_module, "MEMORIES_KEPT_BYTES", 0)
+    dream().decay(NOW)
+    assert stored(old["id"])["retired"] == "faded"
+    assert [memory["id"] for memory in memories().living()] == [strong["id"]]
+
+
+@pytest.mark.spec("DRM-5")
+def test_decay_retires_stale_answers_before_other_least_used_memories(home_store, monkeypatch):
     def answer(lasts, seen):
-        memory = memories().add("answer", f"{lasts} question?", "Answer.", ["e1"], seen, lasts)
-        return memories().update(memory["id"], {"strength": 3})
+        return memories().add("answer", f"{lasts} question?", "Answer.", ["e1"], seen, lasts)
 
     stale_day = answer("day", NOW - datetime.timedelta(days=2))
     today = answer("day", NOW - datetime.timedelta(hours=2))
     stale_month = answer("month", NOW - datetime.timedelta(days=31))
     this_month = answer("month", NOW - datetime.timedelta(days=20))
     always = answer("always", LONG_AGO)
+    oldest = remembered("oldest", "Oldest.", now=LONG_AGO)
+    kept = (today, this_month, always, oldest)
+    monkeypatch.setattr(dream_module, "MEMORIES_KEPT_BYTES", memory_bytes(*kept))
     dream().decay(NOW)
-    assert [stored(memory["id"])["retired"] for memory in (stale_day, stale_month)] == ["expired", "expired"]
-    assert [memory["id"] for memory in memories().living()] == [today["id"], this_month["id"], always["id"]]
+    assert [stored(memory["id"])["retired"] for memory in (stale_day, stale_month)] == ["faded", "faded"]
+    assert [memory["id"] for memory in memories().living()] == [memory["id"] for memory in kept]
 
 
 @pytest.mark.spec("DRM-8")

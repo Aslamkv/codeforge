@@ -18,9 +18,9 @@ from ..prompts import Prompts
 from ..settings import (
     ANSWER_LASTS_DAYS,
     DREAM_BATCH_EPISODES,
-    DREAM_FORGET_DAYS,
     DREAM_KEEP_STRENGTH,
     EPISODE_GIST_CHARS,
+    MEMORIES_KEPT_BYTES,
     REFLECT_THOUGHTS,
     SELF_FAILED_SHOWN,
     SIMILAR_LESSON_MEANING,
@@ -413,12 +413,14 @@ class Dream:
 
     def decay(self, now=None):
         now = now or datetime.datetime.now()
-        oldest = now - datetime.timedelta(days=DREAM_FORGET_DAYS)
-        for memory in self.memories.living():
-            if faded(memory, oldest):
+        living = self.memories.living()
+        size = sum(map(memory_size, living))
+        for memory in sorted(living, key=lambda memory: least_used_first(memory, now)):
+            if size <= MEMORIES_KEPT_BYTES:
+                break
+            if memory["strength"] < DREAM_KEEP_STRENGTH:
                 self.logged("decay", "retire", self.memories.retire(memory["id"], "faded"))
-            elif expired(memory, now):
-                self.logged("decay", "retire", self.memories.retire(memory["id"], "expired"))
+                size -= memory_size(memory)
         Scratchpad.prune()
 
     def traits(self, now=None):
@@ -698,14 +700,7 @@ class Confirm(Change):
         sources = [source for source in sources if source not in self.unsound]
         if not target or not sources:
             return None
-        return self.memories.update(
-            target["id"],
-            {
-                "strength": target["strength"] + 1,
-                "last_seen": stamp(now),
-                "sources": merged(target["sources"], sources),
-            },
-        )
+        return self.memories.confirm(target, sources, now)
 
 
 def merged(kept, sources):
@@ -813,9 +808,12 @@ def group_ids(ids, by_id):
     return list(dict.fromkeys(ids))
 
 
-def faded(memory, oldest):
-    newest = max(memory["last_seen"], memory["last_recalled"])
-    return datetime.datetime.fromisoformat(newest) < oldest and memory["strength"] < DREAM_KEEP_STRENGTH
+def memory_size(memory):
+    return len(json.dumps(memory))
+
+
+def least_used_first(memory, now):
+    return (not expired(memory, now), memory["recalled"] + memory["strength"], memory["last_seen"])
 
 
 def expired(memory, now):

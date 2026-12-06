@@ -14,6 +14,7 @@ import tinkerkit.cli  # noqa: F401
 from tinkerkit import desk, jobs, logger
 from tinkerkit.build.project import Project
 from tinkerkit.chat import reports
+from tinkerkit.chat import shell as shell_module
 from tinkerkit.jobs import Queue
 from tinkerkit.messages import say
 from tinkerkit.model.models import Model, Models, Ollama
@@ -430,6 +431,9 @@ def shell_world(tmp_path, monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/zsh")
     monkeypatch.setenv("ZDOTDIR", str(tmp_path))
     (tmp_path / ".zshrc").write_text("alias thumbs='shrink -q'\n")
+    words = tmp_path / "words"
+    words.write_text("")
+    monkeypatch.setattr(shell_module, "WORDS_FILE", str(words))
     return bin_dir
 
 

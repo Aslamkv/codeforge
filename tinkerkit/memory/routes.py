@@ -25,6 +25,7 @@ CANCEL = "/cancel"
 CONFIRM = "/confirm"
 LEAVE = "/leave"
 HELP = "/help"
+NO_ACTION = "none"
 PROPOSAL_ANSWERS = ([CONFIRM], [CANCEL], [LEAVE])
 
 
@@ -258,10 +259,11 @@ class Routed(NamedTuple):
 
 
 class RouteFeedback:
-    def __init__(self, routes, known, quiet):
+    def __init__(self, routes, known, quiet, asks=lambda line: False):
         self.routes = routes
         self.known = known
         self.quiet = quiet
+        self.asks = asks
         self.last = {}
 
     def routed(self, chat, text, line, route, now):
@@ -269,6 +271,7 @@ class RouteFeedback:
         pattern = masked.pattern
         if not pattern:
             return
+        line = NO_ACTION if self.asks(line) else line
         confirmed = bool(route) and route["status"] == "confirmed"
         self.last[chat] = Routed(
             pattern,
@@ -283,7 +286,7 @@ class RouteFeedback:
             self.routes.apply([{"op": "use", "id": route["id"]}], now)
 
     def needs_yes(self, line):
-        return not (self.quiet(line) or instructs(line) or self.routes.deletes(line))
+        return carries_action(line) and not (self.quiet(line) or instructs(line) or self.routes.deletes(line))
 
     def proposes(self, chat):
         last = self.last.get(chat)
@@ -309,6 +312,13 @@ class RouteFeedback:
         del self.last[chat]
         self.routes.apply(self.retired(last, "exited nonzero"), now)
 
+    def ran(self, chat, now):
+        last = self.last.get(chat)
+        if last is None or not instructs(last.line):
+            return
+        del self.last[chat]
+        self.routes.apply(self.agreed(last), now)
+
     def heard(self, chat, text, now):
         if self.proposes(chat) or text.split() in ([CONFIRM], [CANCEL]) or asks_help(text):
             return
@@ -321,7 +331,7 @@ class RouteFeedback:
         del self.last[chat]
         if is_correction(text) and (now - last.at).total_seconds() <= ROUTE_CORRECTION_SECONDS:
             self.routes.apply(self.corrected(last, text), now)
-        elif self.quiet(last.line) or instructs(last.line):
+        elif carries_action(last.line) and (self.quiet(last.line) or instructs(last.line)):
             self.routes.apply(self.agreed(last), now)
 
     def corrected(self, last, text):
@@ -419,6 +429,10 @@ def is_word_correction(text):
 
 def instructs(line):
     return line.startswith(INSTRUCT)
+
+
+def carries_action(line):
+    return line != NO_ACTION
 
 
 def show_routes():

@@ -3,7 +3,7 @@ from conftest import LOADING_PHASE, MODEL
 
 from tinkerkit.model import thinking
 from tinkerkit.model.models import LoadedModel, Models, Ollama, OllamaError, SelectedModel
-from tinkerkit.model.thinking import RequestReview, Thinking
+from tinkerkit.model.thinking import RequestReview, RequestWords, Thinking
 from tinkerkit.prompts import Prompts
 from tinkerkit.settings import WORK_THINK, Config
 
@@ -81,25 +81,6 @@ def test_other_requests_ask_the_reviewer_without_thinking(
 
 
 @pytest.mark.spec("RVW-1")
-def test_a_thread_goes_before_the_request_in_the_review_call(
-    measured_model, fake_ollama, tinker_home, model_log
-):
-    fake_ollama.reply("low: a plain follow-up")
-    RequestReview(model_log).level(STORY, thread="\n\nEarlier:\n- a question → an answer\n")
-    assert fake_ollama.calls[-1]["messages"][1] == {
-        "role": "user",
-        "content": f"Earlier:\n- a question → an answer\n\n{STORY}",
-    }
-
-
-@pytest.mark.spec("RVW-1")
-def test_a_thread_does_not_change_the_word_rule(fake_ollama, model_log):
-    thread = "\n\nEarlier:\n- " + "fix the parse function bug " * 40
-    assert RequestReview(model_log).level("hi there", thread=thread)[0] == "off"
-    assert fake_ollama.calls == []
-
-
-@pytest.mark.spec("RVW-1")
 def test_a_reply_naming_no_level_is_medium(measured_model, fake_ollama, tinker_home, model_log):
     fake_ollama.reply("I am not sure.")
     level, why = RequestReview(model_log).level(STORY)
@@ -120,6 +101,24 @@ def test_a_failed_reviewer_call_is_medium(measured_model, fake_ollama, tinker_ho
 def test_the_rule_level_goes_to_the_call_log(fake_ollama, model_log):
     level, why = RequestReview(model_log).level("hi")
     assert logged(model_log) == [{"review": level, "why": why}]
+
+
+@pytest.mark.spec("RVW-3")
+def test_a_level_without_review_keeps_the_rule_level_and_logs_it(fake_ollama, model_log):
+    level, why = RequestReview(model_log).without_review("hi")
+    assert (level, why) == RequestReview(model_log).ruled(RequestWords("hi"))
+    assert logged(model_log)[0] == {"review": level, "why": why}
+    assert fake_ollama.calls == []
+
+
+@pytest.mark.spec("RVW-3")
+def test_a_level_without_review_and_no_rule_is_low_with_no_reviewer_call(
+    measured_model, fake_ollama, tinker_home, model_log
+):
+    level, why = RequestReview(model_log).without_review(STORY)
+    assert level == "low" and why
+    assert logged(model_log) == [{"review": "low", "why": why}]
+    assert fake_ollama.calls == []
 
 
 @pytest.mark.spec("RVW-3")

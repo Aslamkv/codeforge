@@ -469,6 +469,28 @@ def test_a_leave_after_an_instruct_line_retires_the_candidate_and_adds_nothing(h
 
 
 @pytest.mark.spec("RTE-7")
+def test_a_leave_after_an_instruct_line_that_exited_0_is_a_quiet_yes(home_store):
+    heard = instructed()
+
+    for chat in ["candidate", "model"]:
+        heard.ran(chat, LATER)
+        heard.heard(chat, "/leave", LATER)
+        heard.refused(chat, LATER)
+
+    assert Routes().find("be brief")["status"] == "confirmed"
+    assert Routes().find("list big files")["source"] == "model"
+    assert heard.last == {}
+
+
+@pytest.mark.spec("RTE-7")
+def test_a_ran_line_that_is_no_instruct_is_left_to_the_next_message(home_store):
+    heard = routed()
+
+    heard.ran("chat", LATER)
+    assert "chat" in heard.last and Routes().find("show jobs")["status"] == "candidate"
+
+
+@pytest.mark.spec("RTE-7")
 @pytest.mark.parametrize("answer", ["/confirm", "/cancel", "/leave"])
 def test_a_proposal_answer_is_never_a_correction(answer):
     assert not is_correction(answer)
@@ -496,6 +518,20 @@ def test_a_leave_after_a_quiet_line_is_a_quiet_yes(home_store):
     heard.heard("chat", "/leave", LATER)
 
     assert Routes().find("show jobs")["status"] == "confirmed"
+
+
+@pytest.mark.spec("RTE-7", "CNV-11")
+@pytest.mark.parametrize("line", ["/fix", "/instruct"])
+def test_a_command_line_asking_for_its_words_is_not_proposed_and_teaches_no_route(home_store, line):
+    heard = RouteFeedback(
+        Routes(), lambda: KNOWN, lambda line: False, lambda line: line in ("/fix", "/instruct")
+    )
+    heard.routed("chat", "fix it", line, None, NOW)
+
+    proposed = heard.proposes("chat")
+    heard.heard("chat", "/leave", LATER)
+
+    assert not proposed and Routes().all() == []
 
 
 @pytest.mark.spec("RTE-6")

@@ -1195,6 +1195,8 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         "`/learn` studies a topic, never a tool on this computer. `none` is only for wanting words alone, such as knowledge (`none` for "
         "`what is a black hole?`, never `/knowledge`, which browses what Tinker learned) or how to do "
         "something away from this computer (`none` for `how do I fold a fitted sheet?`). "
+        "A request too vague to act on, naming no particular file, folder, program or setting, is `none`, "
+        "so Tinker asks what is meant. "
         "A question about RAM alone is `/system ram`. "
         "Reply with only the command names, one per line, or with `none` alone, never both."
         "\nThe commands, each with what it is for:\n{index}"
@@ -1435,6 +1437,11 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         "that changes or deletes. Prefer lines that can be reversed: trash rather "
         "than rm, mv -n and cp -n rather than overwriting, >> rather than >. Never use root: no sudo, su, "
         "doas or administrator privileges. Use only flags this system's own tools take."
+    )
+
+    COMMAND_JSON_ONLY = (
+        'Your last reply could not be read. Reply with ONLY the JSON object, keys "line", "does", '
+        '"touches" and "undo", and nothing before or after it.'
     )
 
     MACOS = "macOS, whose BSD tools have no GNU-only flags such as --block-size or --time-style"

@@ -274,7 +274,7 @@ def test_the_conversation_opens_with_the_banner_before_the_status(monkeypatch):
 @pytest.mark.spec("REM-6")
 def test_a_chat_reply_adds_what_tinker_remembers(measured_model, fake_ollama):
     remembering("fact", "the person keeps bees", "they keep bees in the garden")
-    fake_ollama.reply("none").reply("low: a plain request").reply("hi")
+    fake_ollama.reply("none").reply("hi")
     assert Talk("task").reply(Recorder(), Message("1", "tell me about the bees")) == "hi"
     system = fake_ollama.calls[-1]["messages"][0]["content"]
     assert "What you remember" in system and "the person keeps bees" in system
@@ -341,7 +341,7 @@ def test_a_reply_naming_routed_lines_keeps_them_as_routed_not_run():
 @pytest.mark.spec("REM-6")
 def test_a_chat_reply_with_nothing_recalled_keeps_its_prompt(measured_model, fake_ollama):
     remembering("fact", "the person keeps bees", "they keep bees in the garden")
-    fake_ollama.reply("none").reply("low: a plain request").reply("hi")
+    fake_ollama.reply("none").reply("hi")
     assert Talk("task").reply(Recorder(), Message("1", "weather today")) == "hi"
     system = fake_ollama.calls[-1]["messages"][0]["content"]
     assert system == desk_module.Prompts.CHAT_SYSTEM.format(style=Recorder.STYLE, state="")
@@ -407,9 +407,9 @@ def test_a_remembered_thread_line_gives_only_the_answer(home_store):
 def test_talk_reply(measured_model, fake_ollama):
     talk, channel = Talk("task; status"), Recorder()
     Scratchpad.write(chatted_episode(0))
-    fake_ollama.reply("none").reply("low: a plain request").reply("answer 1")
+    fake_ollama.reply("none").reply("answer 1")
     assert talk.reply(channel, Message("1", "question 1")) == "answer 1"
-    route, messages = fake_ollama.calls[-3]["messages"], fake_ollama.calls[-1]["messages"]
+    route, messages = fake_ollama.calls[-2]["messages"], fake_ollama.calls[-1]["messages"]
     assert route[0]["content"].startswith(
         desk_module.Prompts.CHAT_ROUTE_SYSTEM.format(index=desk_module.chat_index())
     )
@@ -419,7 +419,7 @@ def test_talk_reply(measured_model, fake_ollama):
     assert "Earlier in this chat" in messages[0]["content"]
     assert "question 0 → Answer 0." in messages[0]["content"]
     assert [message["content"] for message in messages[1:]] == ["question 1"]
-    fake_ollama.reply("none").reply("low: a plain request").reply("answer 2")
+    fake_ollama.reply("none").reply("answer 2")
     talk.reply(channel, Message("2", "question 2"))
     assert "Earlier in this chat" not in system_of(fake_ollama.calls[-1])
     assert fake_ollama.calls[-1]["think"] is None
@@ -428,7 +428,7 @@ def test_talk_reply(measured_model, fake_ollama):
     )
     from tinkerkit.model.models import OllamaError
 
-    fake_ollama.reply("none").reply("low: a plain request").reply(OllamaError("runner failed"))
+    fake_ollama.reply("none").reply(OllamaError("runner failed"))
     assert talk.reply(channel, Message("1", "x")).startswith("⚠️ **The model did not answer:**")
 
 
@@ -450,10 +450,10 @@ def system_of(call):
 
 @pytest.mark.spec("CNV-18")
 def test_the_state_reaches_the_prompt(measured_model, fake_ollama):
-    fake_ollama.reply("low: a plain request").reply("hi")
+    fake_ollama.reply("none").reply("hi")
     Talk("cmds").reply(Recorder(), Message("1", "hello"), FakeChatState())
     assert system_of(fake_ollama.calls[-1]).endswith("\n\nRunning now:\nbuild x")
-    fake_ollama.reply("low: a plain request").reply("hi")
+    fake_ollama.reply("none").reply("hi")
     Talk("cmds").reply(Recorder(), Message("1", "hello"))
     assert "Running now" not in system_of(fake_ollama.calls[-1])
 
@@ -486,7 +486,7 @@ def test_both_calls_of_a_chat_reply_get_the_persons_traits(measured_model, fake_
     fake_ollama.reply("`/amend`").reply("/amend handle negatives")
     Talk("cmds").reply(Recorder(), Message("1", "also handle negatives"), FakeChatState())
     fill = fake_ollama.calls[-1]
-    fake_ollama.reply("none").reply("low: a plain request").reply("hi")
+    fake_ollama.reply("none").reply("hi")
     Talk("cmds").reply(Recorder(), Message("1", "tell me about the bees"), FakeChatState())
     for call in (fill, fake_ollama.calls[-1]):
         assert f"## {TRAITS_PART}\n- Answers in short sentences" in system_of(call)
@@ -589,7 +589,7 @@ def chatted(desk, channel, monkeypatch, asked):
 
     monkeypatch.setattr(Models, "quick_reply", staticmethod(quick_reply))
 
-    def chat(reply, shown, *more, ahead=("none", "low: a plain request"), confirm=False):
+    def chat(reply, shown, *more, ahead=("none",), confirm=False):
         unlearned(desk)
         replies.extend([*ahead, reply, *more])
         say(desk, channel, "do it for me")
@@ -679,8 +679,8 @@ def test_a_thinking_chat_answer_gets_a_thinking_budget_and_an_empty_cut_is_asked
     desk, monkeypatch
 ):
     desk, channel, _ = desk
-    calls = budgeted(monkeypatch, ["none", "high: a hard request", Cut(""), "the answer"])
-    say(desk, channel, "do it for me")
+    calls = budgeted(monkeypatch, ["none", Cut(""), "the answer"])
+    say(desk, channel, "why does this function fail with a bug")
     wait_until(lambda: "the answer" in "".join(channel.texts()[-1:]))
     assert calls[-2:] == [
         (desk_module.CHAT_MAX_REPLY_TOKENS + desk_module.CHAT_THINK_TOKENS, "high"),
@@ -691,8 +691,8 @@ def test_a_thinking_chat_answer_gets_a_thinking_budget_and_an_empty_cut_is_asked
 @pytest.mark.spec("CNV-18")
 def test_a_chat_answer_without_thinking_gets_only_the_reply_budget(desk, monkeypatch):
     desk, channel, _ = desk
-    calls = budgeted(monkeypatch, ["none", "off: a plain request", Cut("")])
-    say(desk, channel, "do it for me")
+    calls = budgeted(monkeypatch, ["none", Cut("")])
+    say(desk, channel, "hello")
     wait_until(lambda: "_(no answer)_" in "".join(channel.texts()[-1:]))
     assert calls[-1] == (desk_module.CHAT_MAX_REPLY_TOKENS, "off")
 
@@ -700,7 +700,7 @@ def test_a_chat_answer_without_thinking_gets_only_the_reply_budget(desk, monkeyp
 @pytest.mark.spec("CNV-18", "REM-1")
 def test_a_chat_answer_cut_off_at_length_is_shown_but_kept_as_no_episode(desk, monkeypatch):
     desk, channel, _ = desk
-    budgeted(monkeypatch, ["none", "low: a plain request", Cut("half an ans")])
+    budgeted(monkeypatch, ["none", Cut("half an ans")])
     say(desk, channel, "do it for me")
     wait_until(lambda: "half an ans" in "".join(channel.texts()[-1:]))
     assert Scratchpad.fresh() == []
@@ -715,7 +715,7 @@ def test_fresh_asks_the_model_again_what_the_chat_last_asked(desk, monkeypatch):
     wait_until(lambda: len(Scratchpad.fresh()) == 1)
     remembered_answer("do it for me", "Done from memory.")
     unlearned(desk)
-    replies = ["none", "low: a plain request", "fresh answer"]
+    replies = ["none", "fresh answer"]
     monkeypatch.setattr(
         Models, "quick_reply", staticmethod(lambda messages, *rest, **options: replies.pop(0))
     )
@@ -801,33 +801,21 @@ def test_a_chat_reply_asks_at_its_messages_level(measured_model, fake_ollama, mo
     assert text == "Look at the loop." and [call["think"] for call in fake_ollama.calls] == [False, "high"]
 
 
-@pytest.mark.spec("RVW-1")
-def test_a_chat_reply_review_gets_the_thread_before_the_message(measured_model, fake_ollama):
-    Scratchpad.write(chatted_episode(0))
-    fake_ollama.reply("none").reply("low: a plain request").reply("answer 1")
-    Talk("cmds").reply(Recorder(), Message("1", "question 1"))
-    reviewed = fake_ollama.calls[1]["messages"][1]["content"]
-    assert reviewed.index("question 0 → Answer 0. More.") < reviewed.index("question 1")
-    assert reviewed.endswith("\n\nquestion 1")
-
-
 @pytest.mark.spec("REM-13")
 def test_a_chat_reply_is_not_told_the_threads_earlier_answer(measured_model, fake_ollama):
     Scratchpad.write(chatted_episode(0))
     Scratchpad.write(chatted_episode(1))
-    fake_ollama.reply("none").reply("low: a plain request").reply("answer 1")
+    fake_ollama.reply("none").reply("answer 1")
     Talk("cmds").reply(Recorder(), Message("1", "question 1"))
-    reviewed = fake_ollama.calls[1]["messages"][1]["content"]
     system = fake_ollama.calls[-1]["messages"][0]["content"]
-    assert "question 0 → Answer 0. More." in reviewed and "Answer 0. More." in system
-    assert "Answer 1" not in reviewed and "Answer 1" not in system
+    assert "Answer 0. More." in system and "Answer 1" not in system
 
 
 @pytest.mark.spec("REM-13", "CNV-24")
 def test_a_fresh_reply_is_not_told_a_remembered_answer(measured_model, fake_ollama):
     remembered_answer("how tall is everest in km", "About 8.85 km.")
     remembered_answer("how tall is everest in feet", "About 29,032 feet.")
-    fake_ollama.reply("none").reply("low: a plain request").reply("8.8 km")
+    fake_ollama.reply("none").reply("8.8 km")
     Talk("cmds").asked_reply(Recorder(), Message("1", "How tall is Everest in km?"))
     system = fake_ollama.calls[-1]["messages"][0]["content"]
     assert "how tall is everest in feet" in system
@@ -838,7 +826,7 @@ def test_a_fresh_reply_is_not_told_a_remembered_answer(measured_model, fake_olla
 def test_a_chat_reply_is_not_told_a_recalled_episodes_answer(measured_model, fake_ollama):
     Scratchpad.write(chatted_episode("about bees", chat="2"))
     Scratchpad.write(chatted_episode("about bees and honey", chat="2"))
-    fake_ollama.reply("none").reply("low: a plain request").reply("bees")
+    fake_ollama.reply("none").reply("bees")
     Talk("cmds").asked_reply(Recorder(), Message("1", "question about bees"))
     system = fake_ollama.calls[-1]["messages"][0]["content"]
     assert "Answer about bees and honey. More." in system
@@ -1869,6 +1857,20 @@ def test_a_yes_to_a_command_asking_for_words_is_its_words(desk, monkeypatch):
     assert answered == ["/fix yes"]
 
 
+@pytest.mark.spec("CNV-11", "RTE-7")
+def test_a_routed_command_asking_for_its_words_asks_at_once(desk, monkeypatch):
+    desk, channel, _ = desk
+    routing_to(desk, monkeypatch, "/fix")
+    answered = []
+    say(desk, channel, "fix it")
+    asked = channel.texts()
+    monkeypatch.setattr(desk, "answer", lambda message, channel: answered.append(message.text))
+    say(desk, channel, "the crash on start")
+    assert not any("Shall I?" in text for text in asked)
+    assert answered == ["/fix the crash on start"]
+    assert Routes().find("fix it") is None
+
+
 @pytest.mark.spec("CNV-10")
 def test_a_yes_with_no_question_waiting_is_a_plain_message(desk, monkeypatch):
     desk, channel, _ = desk
@@ -2624,19 +2626,20 @@ def test_the_chat_index_names_each_chat_command_once_grouped_as_in_help_with_wha
 
 
 @pytest.mark.spec("CNV-18", "RVW-3")
-def test_a_message_routed_to_none_is_reviewed_and_answered_without_the_commands(
+def test_a_message_routed_to_none_is_answered_at_low_with_no_review_call_and_without_the_commands(
     measured_model, fake_ollama, monkeypatch
 ):
     monkeypatch.setattr(ThinkLevels, "values", staticmethod(lambda name: ["low", "medium", "high"]))
-    fake_ollama.reply("none").reply("low: a plain request").reply("It is a bird.")
+    fake_ollama.reply("none").reply("It is a bird.")
     assert Talk("task").reply(Recorder(), Message("1", "tell me about the robin")) == "It is a bird."
-    route, review, answer = fake_ollama.calls[-3:]
+    route, answer = fake_ollama.calls
+    assert answer["think"] == "low"
     assert system_of(route).startswith(
         desk_module.Prompts.CHAT_ROUTE_SYSTEM.format(index=desk_module.chat_index())
     )
     assert route["think"] is False and route["options"]["num_predict"] == desk_module.CHAT_ROUTE_TOKENS
     assert route["options"]["temperature"] == 0 and "temperature" not in answer["options"]
-    assert "low: a plain request" not in system_of(answer) and "/skill" not in system_of(answer)
+    assert "/skill" not in system_of(answer)
     assert system_of(answer).startswith(
         desk_module.Prompts.CHAT_SYSTEM.format(style=Recorder.STYLE, state="")
     )
@@ -2678,7 +2681,7 @@ def test_a_learned_route_to_none_answers_in_words_without_the_route_call(
     measured_model, fake_ollama, monkeypatch
 ):
     monkeypatch.setattr(ThinkLevels, "values", staticmethod(lambda name: ["low", "medium", "high"]))
-    fake_ollama.reply("low: a plain request").reply("It is a bird.")
+    fake_ollama.reply("It is a bird.")
     talk = routed_talk(("tell about robin", "none"))
     assert talk.reply(Recorder(), Message("1", "tell me about the robin")) == "It is a bird."
     assert fake_ollama.calls and route_calls(fake_ollama.calls) == []
@@ -2693,7 +2696,7 @@ def test_a_message_missing_the_learned_routes_still_asks_the_route_model(measure
 
 
 @pytest.mark.spec("RTE-7")
-def test_a_reply_in_words_followed_by_a_plain_message_adds_a_route_to_none(home_store):
+def test_a_reply_in_words_followed_by_a_plain_message_teaches_no_route(home_store):
     feedback = RouteFeedback(Routes(), dict, quiet_line)
     talk = Talk("task", feedback=feedback)
     talk.answering(
@@ -2706,8 +2709,7 @@ def test_a_reply_in_words_followed_by_a_plain_message_adds_a_route_to_none(home_
         lambda line: None,
     )
     feedback.heard("1", "and the crow?", datetime.datetime.now())
-    added = Routes().find("tell about robin")
-    assert (added["line"], added["source"], added["status"]) == ("none", "model", "candidate")
+    assert Routes().find("tell about robin") is None
 
 
 @pytest.mark.spec("RTE-7", "REM-12")
@@ -2966,6 +2968,18 @@ def test_a_fill_line_still_holding_a_placeholder_asks_for_the_command_words(
     talk = Talk("task")
     assert talk.reply(Recorder(), Message("1", "learn a tool")) == "/skill"
     assert talk.held_uses == {}
+
+
+@pytest.mark.spec("CNV-18", "CNV-11")
+@pytest.mark.parametrize(
+    ("routed", "filled"),
+    [("/fix", "/fix @PROJECT the crash"), ("/status", "/status @PROJECT"), ("/resume", "/resume #JOB")],
+)
+def test_a_fill_line_still_holding_a_sigil_placeholder_asks_for_the_command_words(
+    measured_model, fake_ollama, routed, filled
+):
+    fake_ollama.reply(routed).reply(filled)
+    assert Talk("task").reply(Recorder(), Message("1", "look at my project")) == routed
 
 
 @pytest.mark.spec("CNV-18")
@@ -3629,6 +3643,33 @@ def test_a_cancel_of_a_model_routed_instructions_first_proposal_keeps_nothing(in
     assert model_routes() == [] and not [route for route in Routes().all() if route["source"] == "correction"]
 
 
+def first_line_ended(desk, channel):
+    desk.handle(channel, Message("1", "/confirm"))
+    wait_until(lambda: Instructions.get(1)["runs"] and Run.ended(Instructions.get(1)["runs"][0]["folder"]))
+    desk.say_run_endings()
+
+
+@pytest.mark.spec("RTE-7")
+def test_a_leave_after_a_model_routed_instructions_first_line_exited_0_keeps_a_model_route(
+    instruction_desk, home_store
+):
+    desk, channel = route_an_instruction(instruction_desk, None)
+    first_line_ended(desk, channel)
+    desk.handle(channel, Message("1", "/leave"))
+    (route,) = model_routes()
+    assert (route["line"], route["status"]) == ("/instruct list the big files", "candidate")
+
+
+@pytest.mark.spec("RTE-7")
+def test_a_leave_after_a_routed_instructions_first_line_exited_0_confirms_its_route(
+    instruction_desk, candidate_instruction
+):
+    desk, channel = route_an_instruction(instruction_desk, candidate_instruction)
+    first_line_ended(desk, channel)
+    desk.handle(channel, Message("1", "/leave"))
+    assert Routes().find("list the big files")["status"] == "confirmed"
+
+
 @pytest.mark.spec("RTE-7")
 def test_a_confirm_of_a_routed_instructions_first_proposal_is_a_quiet_yes(
     instruction_desk, candidate_instruction
@@ -3836,21 +3877,25 @@ def test_a_read_only_line_shaped_like_a_tool_memory_starts_at_once(instructed, m
 
 
 @pytest.mark.spec("INS-9")
-def test_a_line_run_at_once_backs_up_none_of_its_touches(instructed, monkeypatch, tmp_path):
+def test_a_line_run_at_once_backs_up_its_touches_and_keeps_its_undo(instructed, monkeypatch, tmp_path):
     desk, channel, _ = instructed
     (touched := tmp_path / "notes.txt").write_text("keep")
+    line = f"cp -n {touched} {tmp_path / 'copy.txt'}"
+    undo = f"rm {tmp_path / 'copy.txt'}"
 
     def propose(shell, channel, message, state, tokens, thread):
-        offered = {"line": "ls -S", "asked": message.text, "level": "low", "shown": None, "undo": ""}
-        return Checked.of("ls -S", shell.folder, ["ls -S /tmp"]).offer(
-            shell, channel, message.chat, offered | {"does": "lists", "touches": [str(touched)]}
+        offered = {"line": line, "asked": message.text, "level": "low", "shown": None, "undo": undo}
+        return Checked.of(line, shell.folder, ["cp -n ~/a.txt ~/b.txt"]).offer(
+            shell, channel, message.chat, offered | {"does": "copies", "touches": [str(touched)]}
         )
 
     monkeypatch.setattr(Shell, "propose", propose)
-    desk.handle(channel, Message("1", "by size"))
-    wait_until(lambda: channel.texts()[-1].startswith("▶️ **Running** `ls -S` …"))
-    run_folder = Path(Instructions.get(1)["runs"][-1]["folder"])
-    assert Run.backups(run_folder).restores == {} and not (run_folder / "backup").exists()
+    desk.handle(channel, Message("1", "copy the notes"))
+    wait_until(lambda: channel.texts()[-1].startswith(f"▶️ **Running** `{line}` …"))
+    assert not desk.questions.waiting(channel, "1")
+    run = Instructions.get(1)["runs"][-1]
+    assert list(Run.backups(Path(run["folder"])).restores) == [str(touched)]
+    assert run["undo"] == undo
 
 
 @pytest.mark.spec("INS-4", "INS-9")
@@ -4033,6 +4078,57 @@ def test_an_ended_undo_run_is_not_kept_as_a_tool_memory(instructed, tmp_path):
     Instructions.ran(1, run_folder, "1", {"line": "mv b a", "undoes": "elsewhere"})
     desk.say_run_endings()
     assert tool_memories() == []
+
+
+def ended_run(tmp_path, name, line, asked):
+    (run_folder := tmp_path / name).mkdir()
+    (run_folder / "state").write_text(json.dumps({"pid": 0, "began": ""}))
+    (run_folder / "ended").write_text("0\n")
+    Instructions.ran(1, run_folder, "1", {"line": line, "asked": asked})
+
+
+@pytest.mark.spec("INS-8")
+def test_a_tool_memory_gist_holds_path_for_each_path_word(instructed, tmp_path):
+    desk, channel, _ = instructed
+    asked = "convert ~/Pictures/a.png to jpg\nin /tmp/out"
+    ended_run(tmp_path, "run", "sips -s format jpeg ~/Pictures/a.png --out /tmp/out", asked)
+    desk.say_run_endings()
+    [memory] = tool_memories()
+    assert memory["gist"] == "convert PATH to jpg\nin PATH"
+    assert memory["text"] == "sips -s format jpeg ~/Pictures/a.png --out /tmp/out"
+
+
+@pytest.mark.spec("INS-8", "INS-9")
+def test_two_alike_runs_confirm_one_tool_memory(instructed, tmp_path):
+    desk, channel, _ = instructed
+    ended_run(tmp_path, "first", "sips -s format jpeg ~/a.png --out ~/a.jpg", "convert ~/a.png to jpg")
+    desk.say_run_endings()
+    ended_run(tmp_path, "second", "sips -s format jpeg ~/b.png --out ~/b.jpg", "convert ~/b.png to jpg")
+    desk.say_run_endings()
+    [memory] = tool_memories()
+    assert (memory["gist"], memory["strength"], len(memory["sources"])) == ("convert PATH to jpg", 2, 2)
+    assert memory["text"] == "sips -s format jpeg ~/a.png --out ~/a.jpg"
+
+
+@pytest.mark.spec("INS-8", "INS-9")
+def test_runs_of_one_shape_under_other_gists_confirm_one_tool_memory(instructed, tmp_path):
+    desk, channel, _ = instructed
+    ended_run(tmp_path, "first", "sips -s format jpeg ~/a.png --out ~/a.jpg", "convert ~/a.png to jpg")
+    desk.say_run_endings()
+    ended_run(tmp_path, "second", "sips -s format jpeg ~/b.png --out ~/b.jpg", "make ~/b.png a jpeg")
+    desk.say_run_endings()
+    [memory] = tool_memories()
+    assert (memory["gist"], memory["strength"], len(memory["sources"])) == ("convert PATH to jpg", 2, 2)
+
+
+@pytest.mark.spec("INS-8", "INS-9")
+def test_runs_of_another_shape_under_one_gist_are_two_tool_memories(instructed, tmp_path):
+    desk, channel, _ = instructed
+    ended_run(tmp_path, "first", "sips -s format jpeg ~/a.png", "convert ~/a.png to jpg")
+    desk.say_run_endings()
+    ended_run(tmp_path, "second", "magick ~/b.png ~/b.jpg", "convert ~/b.png to jpg")
+    desk.say_run_endings()
+    assert len(tool_memories()) == 2
 
 
 @pytest.mark.spec("INS-5")
@@ -5462,6 +5558,39 @@ def test_a_routed_instruction_whose_proposal_finds_no_command_fails_its_chat_epi
     say(desk, channel, "list the big files")
     wait_until(lambda: any("No command found" in text for text in channel.texts()))
     wait_until(lambda: episode_statuses() == ["failed"])
+
+
+def routed_instruction_found_no_command(desk, channel, fake_ollama):
+    fake_ollama.reply("/instruct").reply('{"line": "", "does": ""}')
+    say(desk, channel, "list the big files")
+    wait_until(lambda: "🛠 **Left #1 list the big files**" in channel.texts())
+
+
+@pytest.mark.spec("CNV-18", "INS-2", "RTE-7")
+def test_a_routed_instruction_whose_proposal_finds_no_command_leaves_it_with_a_no_for_the_route(talking):
+    desk, channel, fake_ollama = talking
+    routed_instruction_found_no_command(desk, channel, fake_ollama)
+    assert "1" not in desk.inside
+    assert "1" not in desk.feedback.last
+    assert any("No command found" in text for text in channel.texts())
+
+
+@pytest.mark.spec("CNV-18", "INS-2")
+def test_a_message_after_a_routed_instruction_found_no_command_is_routed_again(talking):
+    desk, channel, fake_ollama = talking
+    routed_instruction_found_no_command(desk, channel, fake_ollama)
+    routed_instruction_proposed(desk, channel, fake_ollama, '{"line": "du -sh .", "does": "sizes"}')
+    assert desk.inside["1"].number == 2
+
+
+@pytest.mark.spec("CNV-18", "INS-2")
+def test_a_typed_instruction_whose_proposal_finds_no_command_stays_inside(talking):
+    desk, channel, fake_ollama = talking
+    fake_ollama.reply('{"line": "", "does": ""}')
+    say(desk, channel, "/instruct list the big files")
+    wait_until(lambda: episode_statuses() == ["failed"])
+    assert isinstance(desk.inside["1"], InsideInstruction)
+    assert "🛠 **Left #1 list the big files**" not in channel.texts()
 
 
 @pytest.mark.spec("REM-1", "INS-4")

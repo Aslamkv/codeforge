@@ -264,6 +264,19 @@ def memories(embeddings=None):
     return Memories(Retriever(embeddings))
 
 
+@pytest.mark.spec("INS-8")
+def test_a_confirmed_memory_gains_its_new_sources_strength_and_last_seen(home_store):
+    added = memories().add("tool", "convert PATH", "sips a.png", ["e1"], NOW)
+    later = NOW + datetime.timedelta(days=1)
+    confirmed = memories().confirm(added, ["e1", "e2"], later)
+    assert (confirmed["sources"], confirmed["strength"], confirmed["last_seen"]) == (
+        ["e1", "e2"],
+        2,
+        "2026-11-12T12:00:00",
+    )
+    assert memories().living() == [confirmed]
+
+
 @pytest.mark.spec("REM-3")
 def test_an_added_memory_gets_the_next_id_and_starts_fresh(home_store):
     added = memories().add("person", "Likes Rust", "The person writes Rust daily.", ["e1"], NOW)

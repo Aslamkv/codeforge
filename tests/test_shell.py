@@ -7,6 +7,7 @@ import pytest
 from conftest import made_program
 from test_console import Recorder
 
+from tinkerkit.chat import shell as shell_module
 from tinkerkit.chat.markup import Message
 from tinkerkit.chat.shell import (
     AtOnceLine,
@@ -41,7 +42,7 @@ def test_a_proposal_sends_the_whole_thread_each_turn_cut(measured_model, fake_ol
         {"said": "output", "text": "x" * (EPISODE_FOUND_CHARS + 50)},
         {"said": "amend", "text": "only the big ones"},
     ]
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls -S *.log", "does": "sorts by size"}')
+    fake_ollama.reply('{"line": "ls -S *.log", "does": "sorts by size"}')
     shell.propose(Recorder(), Message("1", "only the big ones"), "", 300, thread)
     sent = fake_ollama.calls[-1]["messages"][-1]["content"]
     assert "request: list the logs" in sent and "proposal: ls *.log" in sent
@@ -106,9 +107,7 @@ def test_a_proposal_shows_its_line_does_touches_and_undo(measured_model, fake_ol
 @pytest.mark.spec("INS-2")
 def test_a_missing_undo_puts_back_the_backups_of_what_it_touches(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply(
-        '{"line": "echo hi >> notes.txt", "does": "appends hi", "touches": ["notes.txt"]}'
-    )
+    fake_ollama.reply('{"line": "echo hi >> notes.txt", "does": "appends hi", "touches": ["notes.txt"]}')
     shown = shell.propose(channel, Message("1", "append hi"), "", 300, asked("append hi"))
     assert "puts back" in shown and "notes.txt" in shown.split("**Undo:**")[-1]
     assert "can't be undone" not in shown
@@ -118,7 +117,7 @@ def test_a_missing_undo_puts_back_the_backups_of_what_it_touches(measured_model,
 @pytest.mark.spec("INS-2")
 def test_a_missing_undo_touching_nothing_has_nothing_to_undo(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply('{"line": "say hi", "does": "says hi"}')
+    fake_ollama.reply('{"line": "say hi", "does": "says hi"}')
     shown = shell.propose(channel, Message("1", "say hi"), "", 300, asked("say hi"))
     assert "nothing to undo" in shown and "can't be undone" not in shown
     assert shell.take(channel, "1")["undo"] == ""
@@ -127,7 +126,7 @@ def test_a_missing_undo_touching_nothing_has_nothing_to_undo(measured_model, fak
 @pytest.mark.spec("INS-2")
 def test_a_prose_undo_is_no_undo_line(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply(
+    fake_ollama.reply(
         '{"line": "echo hi >> notes.txt", "does": "appends hi", "touches": ["notes.txt"], "undo": "none needed"}'
     )
     shown = shell.propose(channel, Message("1", "append hi"), "", 300, asked("append hi"))
@@ -138,7 +137,7 @@ def test_a_prose_undo_is_no_undo_line(measured_model, fake_ollama, tmp_path):
 @pytest.mark.spec("INS-2")
 def test_an_irreversible_line_cant_be_undone_whatever_the_model_says(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply(
+    fake_ollama.reply(
         '{"line": "rm notes.txt", "does": "deletes notes", "touches": "notes.txt", "undo": "git checkout notes.txt"}'
     )
     shown = shell.propose(channel, Message("1", "delete notes"), "", 300, asked("delete notes"))
@@ -152,9 +151,9 @@ def test_an_irreversible_line_cant_be_undone_whatever_the_model_says(measured_mo
 def test_an_unreadable_json_answer_is_taken_as_empty(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()
     for unreadable in ("{bad}", "[1]", "none"):
-        fake_ollama.reply("low: a plain request").reply(unreadable)
+        fake_ollama.reply(unreadable, times=2)
         assert "describe it another way" in shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
-    fake_ollama.reply("low: a plain request").reply('Sure: {"line": "ls", "does": "lists", "flags": [}')
+    fake_ollama.reply('Sure: {"line": "ls", "does": "lists", "flags": [}')
     assert "```\nls\n```" in shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
 
 
@@ -182,7 +181,7 @@ def test_a_proposed_command_sees_tool_memories_only(measured_model, fake_ollama,
     remembering("fact", "the disk is named Bees", "the disk name")
     Scratchpad.write({"chat": "1", "request": "show disk usage", "line": "du -sh .", "output": "", "code": 0})
     shell = Shell(Talk("cmds"), tmp_path, Questions())
-    fake_ollama.reply("low: a plain request").reply('{"line": "dust", "does": "shows disk usage"}')
+    fake_ollama.reply('{"line": "dust", "does": "shows disk usage"}')
     shell.propose(Recorder(), Message("1", "disk usage"), "", 300, asked("disk usage"))
     system = fake_ollama.calls[-1]["messages"][0]["content"]
     assert "disk usage goes through dust" in system
@@ -192,7 +191,7 @@ def test_a_proposed_command_sees_tool_memories_only(measured_model, fake_ollama,
 @pytest.mark.spec("INS-2")
 def test_a_proposal_is_shown_as_a_guess_that_waits(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls -S", "does": "sorts by size"}')
+    fake_ollama.reply('{"line": "ls -S", "does": "sorts by size"}')
     shown = shell.propose(channel, Message("1", "by size"), "", 300, asked("by size"))
     assert shown.startswith("🖥 **I think you meant to do it like this:**\n```\nls -S\n```\n**Am I right?**\n")
     assert shell.take(channel, "1")["line"] == "ls -S"
@@ -201,9 +200,7 @@ def test_a_proposal_is_shown_as_a_guess_that_waits(measured_model, fake_ollama, 
 @pytest.mark.spec("INS-2")
 def test_a_read_only_proposal_shows_no_undo(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply(
-        '{"line": "ls -S", "does": "sorts by size", "undo": "nothing"}'
-    )
+    fake_ollama.reply('{"line": "ls -S", "does": "sorts by size", "undo": "nothing"}')
     shown = shell.propose(channel, Message("1", "by size"), "", 300, asked("by size"))
     assert "Undo:" not in shown and "nothing to undo" not in shown
     assert "**Touches:** nothing\n👉 `/confirm`" in shown
@@ -216,7 +213,7 @@ def test_a_read_only_line_shaped_like_a_recalled_tool_line_runs_at_once(
     (tmp_path / "logs").mkdir()
     remembering("tool", "the logs by size", "ls -S /var/log")
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls -S logs", "does": "lists by size"}')
+    fake_ollama.reply('{"line": "ls -S logs", "does": "lists by size"}')
     shown = shell.propose(channel, Message("1", "the logs by size"), "", 300, asked("the logs by size"))
     assert shown == "▶️ **Running:**\n```\nls -S logs\n```"
     assert not shell.take(channel, "1")
@@ -231,13 +228,55 @@ def test_a_read_only_line_shaped_like_a_recalled_tool_line_runs_at_once(
     [
         ("ls -S", ["ls -l"]),
         ("ls -S", []),
-        ("echo hi > out.txt", ["echo hi > out.txt"]),
+        ("echo hi > out.txt", ["echo hi > other.txt"]),
         ("ls -S $(pwd)", ["ls -S $(pwd)"]),
     ],
 )
 def test_any_other_line_is_a_guess_that_waits(line, known, tmp_path):
     checked = Checked.of(line, tmp_path, known)
     assert isinstance(checked, PlainLine) and not isinstance(checked, AtOnceLine)
+
+
+@pytest.mark.spec("INS-9")
+def test_a_line_that_changes_files_shaped_like_a_recalled_tool_line_runs_at_once_keeping_its_undo(tmp_path):
+    checked = Checked.of("echo hi > out.txt", tmp_path, ["echo hi > out.txt"])
+    assert isinstance(checked, AtOnceLine) and not isinstance(checked, ReadOnlyLine)
+    assert checked.undo("rm out.txt") == "rm out.txt"
+
+
+@pytest.mark.spec("INS-9", "INS-3")
+@pytest.mark.parametrize("line", ["sudo ls /root", "rm -rf build"])
+def test_a_root_or_irreversible_line_shaped_like_a_recalled_tool_line_still_is_not_run_at_once(
+    line, tmp_path
+):
+    assert not isinstance(Checked.of(line, tmp_path, [line]), AtOnceLine)
+
+
+@pytest.mark.spec("INS-9")
+def test_a_shaped_line_the_model_says_cant_be_undone_waits_for_confirm(measured_model, fake_ollama, tmp_path):
+    remembering("tool", "say hi into a file", "echo hi >> out.txt")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply(
+        '{"line": "echo hi >> out.txt", "does": "says hi", "touches": ["out.txt"], "undo": "can\'t be undone"}'
+    )
+    shown = shell.propose(channel, Message("1", "say hi into a file"), "", 300, asked("say hi into a file"))
+    assert "can't be undone" in shown and "Running:" not in shown
+    assert shell.take(channel, "1")["line"] == "echo hi >> out.txt"
+    assert not (tmp_path / "out.txt").exists()
+
+
+@pytest.mark.spec("INS-9")
+def test_a_shaped_line_that_touches_nothing_runs_at_once_though_the_model_says_cant_be_undone(
+    measured_model, fake_ollama, tmp_path
+):
+    (tmp_path / "c.png").write_bytes(b"")
+    remembering("tool", "show an image width", "sips -g pixelWidth ~/a.png")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply(
+        '{"line": "sips -g pixelWidth c.png", "does": "shows width", "touches": [], "undo": "can\'t be undone"}'
+    )
+    shown = shell.propose(channel, Message("1", "show an image width"), "", 300, asked("show an image width"))
+    assert "Running:" in shown
 
 
 @pytest.mark.spec("INS-9")
@@ -255,7 +294,7 @@ def test_a_proposed_command_counts_only_the_tool_memories_it_shows(measured_mode
     remembering("tool", "disk usage goes through dust", "dust shows disk usage")
     remembering("fact", "the disk usage is high", "disk usage grows")
     shell = Shell(Talk("cmds"), tmp_path, Questions())
-    fake_ollama.reply("low: a plain request").reply('{"line": "dust", "does": "shows disk usage"}')
+    fake_ollama.reply('{"line": "dust", "does": "shows disk usage"}')
     shell.propose(Recorder(), Message("1", "disk usage"), "", 300, asked("disk usage"))
     recalled = {
         memory["gist"]: memory["recalled"] for memory in Home.store().items(Memories.MEMORIES).values()
@@ -266,7 +305,7 @@ def test_a_proposed_command_counts_only_the_tool_memories_it_shows(measured_mode
 @pytest.mark.spec("REM-6")
 def test_a_proposed_command_with_nothing_recalled_keeps_its_prompt(measured_model, fake_ollama, tmp_path):
     shell = Shell(Talk("cmds"), tmp_path, Questions())
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls", "does": "lists"}')
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
     shell.propose(Recorder(), Message("1", "list files"), "", 300, asked("list files"))
     assert "What you remember" not in fake_ollama.calls[-1]["messages"][0]["content"]
 
@@ -275,7 +314,7 @@ def test_a_proposed_command_with_nothing_recalled_keeps_its_prompt(measured_mode
 def test_a_recalled_tool_line_is_asked_to_be_kept_but_paths(measured_model, fake_ollama, tmp_path):
     shell = Shell(Talk("cmds"), tmp_path, Questions())
     remembering("tool", "disk usage goes through dust", "dust shows disk usage")
-    fake_ollama.reply("low: a plain request").reply('{"line": "dust", "does": "shows disk usage"}')
+    fake_ollama.reply('{"line": "dust", "does": "shows disk usage"}')
     shell.propose(Recorder(), Message("1", "disk usage"), "", 300, asked("disk usage"))
     assert Prompts.COMMAND_RECALLED in fake_ollama.calls[-1]["messages"][0]["content"]
 
@@ -283,7 +322,7 @@ def test_a_recalled_tool_line_is_asked_to_be_kept_but_paths(measured_model, fake
 @pytest.mark.spec("INS-9")
 def test_a_proposed_command_names_the_system_and_its_tools(measured_model, fake_ollama, tmp_path):
     shell = Shell(Talk("cmds"), tmp_path, Questions())
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls", "does": "lists"}')
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
     shell.propose(Recorder(), Message("1", "list files"), "", 300, asked("list files"))
     expected = system_name(os.uname().sysname)
     assert f"({expected}, shell" in fake_ollama.calls[-1]["messages"][0]["content"]
@@ -321,7 +360,6 @@ def test_a_recalled_answer_memory_shows_the_question_and_its_answer():
 @pytest.mark.spec("CNV-20")
 def test_shell_proposes_one_command(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()
-    fake_ollama.reply("low: a plain request")
     fake_ollama.reply('{"line": "rm -rf build", "does": "deletes the build folder"}')
     shown = shell.propose(channel, Message("1", "clean up"), "", 300, asked("clean up"))
     assert "```\nrm -rf build\n```" in shown and "can't be undone" in shown
@@ -340,22 +378,19 @@ def test_shell_proposes_one_command(measured_model, fake_ollama):
         }
         and shell.take(channel, "1") is None
     )
-    fake_ollama.reply("low: a plain request")
     fake_ollama.reply('{"line": "ls\\nrm x", "does": "two"}')
     assert shell.propose(channel, Message("1", "x"), "", 300, asked("x")).startswith(
         "🤷 **No command found:**"
     )
-    fake_ollama.reply("low: a plain request")
     fake_ollama.reply("{}")
     assert "describe it another way" in shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
-    fake_ollama.reply("low: a plain request")
     fake_ollama.reply('{"line": "df -h", "does": "shows the free space", "undo": "true"}')
     assert "can't be undone" not in shell.propose(channel, Message("1", "disk"), "", 300, asked("disk"))
 
 
 def proposal_sent(fake_ollama, tmp_path, thread):
     shell = Shell(Talk("cmds"), tmp_path, Questions())
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls", "does": "lists"}')
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
     shell.propose(Recorder(), Message("1", thread[-1]["text"]), "", 300, thread)
     return fake_ollama.calls[-1]["messages"][-1]["content"]
 
@@ -383,9 +418,52 @@ def test_a_probed_help_is_cut_at_a_line_start_within_the_skill_help_limit(
     assert len(probe) > EPISODE_FOUND_CHARS
 
 
+def system_program(shell_world, monkeypatch, name, script):
+    monkeypatch.setattr(shell_module, "SYSTEM_FOLDERS", frozenset([str(shell_world)]))
+    return made_program(shell_world, name, script)
+
+
+def known_words(shell_world, *words):
+    Path(shell_module.WORDS_FILE).write_text("".join(f"{word}\n" for word in words))
+
+
+def tldr_page(shell_world, name, page):
+    made_program(shell_world, "tldr", f'[ "$1" = {name} ] && {{ echo "{page}"; exit 0; }}; exit 1')
+
+
 @pytest.mark.spec("INS-2")
-def test_a_system_program_is_not_probed(measured_model, fake_ollama, shell_world, tmp_path):
-    assert proposal_sent(fake_ollama, tmp_path, asked("ls the photos")) == "request: ls the photos"
+def test_an_english_word_system_program_is_not_probed(
+    measured_model, fake_ollama, shell_world, tmp_path, monkeypatch
+):
+    system_program(shell_world, monkeypatch, "shrink", 'echo "usage: shrink [-q] FILE"')
+    known_words(shell_world, "Shrink", "photos")
+    assert proposal_sent(fake_ollama, tmp_path, asked("shrink the photos")) == "request: shrink the photos"
+
+
+@pytest.mark.spec("INS-2")
+def test_a_system_program_that_is_no_english_word_is_probed(
+    measured_model, fake_ollama, shell_world, tmp_path, monkeypatch
+):
+    system_program(shell_world, monkeypatch, "sipsy", 'echo "usage: sipsy [-Z] FILE"')
+    known_words(shell_world, "photos")
+    probe = proposal_sent(fake_ollama, tmp_path, asked("sipsy the photos")).split("\n\nrequest: ")[0]
+    assert probe.startswith("probe: Program: sipsy\n") and "usage: sipsy [-Z] FILE" in probe
+
+
+@pytest.mark.spec("INS-2")
+def test_a_probe_takes_the_tldr_page_first(measured_model, fake_ollama, shell_world, tmp_path):
+    made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
+    tldr_page(shell_world, "shrink", "Shrink photos: shrink -q FILE")
+    probe = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos")).split("\n\nrequest: ")[0]
+    assert "Shrink photos: shrink -q FILE" in probe and "usage: shrink" not in probe
+
+
+@pytest.mark.spec("INS-2")
+def test_a_probe_without_a_tldr_page_takes_the_help(measured_model, fake_ollama, shell_world, tmp_path):
+    made_program(shell_world, "shrink", 'echo "usage: shrink [-q] FILE"')
+    tldr_page(shell_world, "other", "Other page")
+    probe = proposal_sent(fake_ollama, tmp_path, asked("shrink the photos")).split("\n\nrequest: ")[0]
+    assert "usage: shrink [-q] FILE" in probe and "Other page" not in probe
 
 
 @pytest.mark.spec("INS-2")
@@ -415,13 +493,12 @@ def test_shell_refuses_a_line_that_is_no_command(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()
 
     def proposed(line):
-        fake_ollama.reply("low: a plain request")
         fake_ollama.reply(json.dumps({"line": line, "does": "something"}))
         shown = shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
         shell.take(channel, "1")
         return shown
 
-    fake_ollama.reply("low: a plain request").reply('{"line": "ls" "does": }')
+    fake_ollama.reply('{"line": "ls" "does": }', times=2)
     unreadable = shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
     assert unreadable.startswith("🤷 **Couldn't read the model's answer:**")
     assert "No command found" not in unreadable and shell.take(channel, "1") is None
@@ -432,10 +509,30 @@ def test_shell_refuses_a_line_that_is_no_command(measured_model, fake_ollama):
         assert f"```\n{command}\n```" in proposed(command)
 
 
+@pytest.mark.spec("INS-2")
+def test_an_unreadable_proposal_is_asked_once_more_for_only_the_json(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply("Sure, you could list the files.").reply('{"line": "ls", "does": "lists"}')
+    shown = shell.propose(channel, Message("1", "list"), "", 300, asked("list"))
+    assert "```\nls\n```" in shown and len(fake_ollama.calls) == 2
+    first, second = (call["messages"] for call in fake_ollama.calls)
+    assert second[0] == first[0] and second[-1]["content"].startswith(first[-1]["content"])
+    retry = second[-1]["content"].removeprefix(first[-1]["content"])
+    assert all(f'"{key}"' in retry for key in ("line", "does", "touches", "undo"))
+
+
+@pytest.mark.spec("INS-2")
+def test_two_unreadable_proposals_give_no_line_after_two_calls(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply("Sure, you could list the files.", times=2)
+    shown = shell.propose(channel, Message("1", "list"), "", 300, asked("list"))
+    assert shown.startswith("🤷 **Couldn't read the model's answer:**") and "No command found" not in shown
+    assert len(fake_ollama.calls) == 2 and shell.take(channel, "1") is None
+
+
 @pytest.mark.spec("INS-3")
 def test_shell_refuses_a_root_line_without_waiting(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()
-    fake_ollama.reply("low: a plain request")
     fake_ollama.reply('{"line": "sudo rm -rf /tmp/x", "does": "deletes x"}')
     shown = shell.propose(channel, Message("1", "delete x"), "", 300, asked("delete x"))
     assert "sudo isn't supported yet" in shown and "/confirm" not in shown

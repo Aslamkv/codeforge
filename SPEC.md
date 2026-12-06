@@ -523,9 +523,10 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   undone` whose first word is no command (such as `none needed`), is no undo line, shown as
   putting back the backups of what it touches (nothing to undo when it touches nothing), never as ⚠️ "can't be
   undone", which only the model's own `can't be undone` or **INS-3** gives. Before the first proposal, each word of
-  the request that is a program on `PATH` outside the system's own folders (`/bin`, `/sbin`, `/usr/bin`,
-  `/usr/sbin`) and that no recalled `tool` memory's line uses is looked up as **SKL-2** probes it (`which`, then
-  its `--help`, else `-h`), and what that finds is a turn of the thread before the request: it names the program,
+  the request that is a program on `PATH`, and no English word (`/usr/share/dict/words`, when there) if it is in
+  the system's own folders (`/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`: `sips` is probed, `find` and `make` are
+  not), and that no recalled `tool` memory's line uses is looked up: `which`, then its `tldr NAME` page when
+  `tldr` is on `PATH` and has one, else its `--help`, else `-h` (as **SKL-2**), and what that finds is a turn of the thread before the request: it names the program,
   not its path, and its help is cut at `SKILL_HELP_CHARS`, at a line start, instead of `EPISODE_FOUND_CHARS`. All four are shown,
   but a read-only line (**INS-3**) shows no undo, the line as a guess
   ("I think you meant to do it like this:", the line in a code block, "Am I right?") above the rest, and the line
@@ -534,8 +535,9 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   `amend`, `new`, `yes` or `no`, a reply that cannot be read being `new`: `yes` and `no` answer it as `/confirm` and
   `/cancel` do; `amend` cancels it quietly and proposes again in the same thread, the message being the amend turn
   (`amend: MESSAGE`); `new` cancels it quietly and is the thread's next request, but for the first proposal of a
-  routed `/instruct`, which `new` leaves (**CNV-18**). A reply that
-  cannot be read (**PRM-2**) gives no line and says the model's answer could not be read, never that no command
+  routed `/instruct`, which `new` leaves (**CNV-18**). A reply that cannot be read (**PRM-2**) is asked once
+  more, the thread followed by a turn that asks for only the JSON object and shows its keys; a second that
+  cannot be read gives no line and says the model's answer could not be read, never that no command
   was found. An empty or multi-line line gives no line and says so, as does a line whose first word is no command (not
   found on `PATH`, not a shell builtin or keyword), such as the model's prose. The prompt always asks for a line:
   a problem stated with no request (`my downloads folder is a mess`), or one whose fix is unclear, gets a line that
@@ -583,11 +585,15 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   line's own run is never on the stack, so each further `/undo` reaches an older run; an undo with no line logs no
   proposal.
 - **INS-8** A confirmed run that ends with exit code 0 is kept as a `tool` memory (its gist the request, the
-  corrected one after an amend, its text the line, its source the run's episode); an undo's run and a run started
-  at once (**INS-9**) are not. Being inside an instruction does not outlive a restart.
-- **INS-9** A proposed line that is read-only (**INS-3**) and has the shape of a recalled `tool` memory's line
-  (the same words once path arguments, words holding `/` or `~` or naming an existing path, are left out of both)
-  runs at once, with no `/confirm`: it is shown as "Running:" and the line, and its run is like a confirmed one but makes no backups.
+  corrected one after an amend, with each path in it, a word holding `/` or `~` or naming an existing path, as
+  `PATH`; its text the line, its source the run's episode); an undo's run and a run started at once (**INS-9**)
+  are not. A living `tool` memory with the same line shape (**INS-9**) is confirmed instead (its source added, its
+  strength one more), whatever its gist's wording, so one way of doing a thing is one memory. Being inside an instruction does not outlive a restart.
+- **INS-9** A proposed line that is neither root nor irreversible (**INS-3**), that touches nothing or whose
+  undo is not the model's `can't be undone`, and has the shape of a recalled
+  `tool` memory's line (the same words once path arguments, words holding `/` or `~` or naming an existing path,
+  are left out of both) runs at once, with no `/confirm`: it is shown as "Running:" and the line, and its run is
+  like a confirmed one, its backups (**INS-4**) and undo line included, so `/undo` undoes it (**INS-7**).
   Any other line is a guess that waits. Tinker's starter `tool` memories (`STARTER_TOOLS`: read-only lines for
   free disk space, a folder's size, files by size, the biggest files, counting files and the like, source
   `starter`) are added to the store on a start that lacks them (matched by text, a retired one included, so a
@@ -939,8 +945,7 @@ Each request's one thinking level.
   that greets, asks a question, lists, names, defines, renames or formats is `off`. Otherwise one quick call
   (**MOD-23**) without thinking (think `off`) at temperature 0, so the same request gets the same answer, asks
   `REVIEW_PROMPT` for the level in a short reply, recalling well-known things being `off`; a reply that names no level,
-  or a failed call, is `medium`. A chat message's review also gets its thread (**REM-11**) before the request; the
-  word rule reads the request only. The level and why go to the call log.
+  or a failed call, is `medium`. The level and why go to the call log.
 - **RVW-2** A model's think values are Ollama's `/api/show` `thinking.values`. The home's `think_levels` keeps
   them per model name and digest (from `/api/tags`), read when missing; calibration reads them again.
   `ThinkLevels.taken(level, values)` gives `false` for `off`; the level itself when the model has it; else,
@@ -950,8 +955,8 @@ Each request's one thinking level.
 - **RVW-3** Each command that serves a request (`ask`, `teach`, `read`, `exercise`, `learn`, `research` and a run)
   reviews it once, and every model call for it asks at that level: no call picks its own. Retries keep theirs
   (**MOD-17**, **MOD-18**), and so does a build's concluding call without thinking. Each message the person sends the
-  chat that its route call sends to no command (**CNV-18**) is reviewed too, and the chat's answer to it is asked at
-  its level. The other quick calls keep theirs
+  chat that its route call sends to no command (**CNV-18**), and each proposal of an instruction (**INS-2**), gets
+  its level with no review call: a word rule's level (**RVW-1**) where one matches, else `low`. The other quick calls keep theirs
   (**MOD-23**). Where a command shows that its model thinks, it shows the request's level. `learn`, `research`, `teach`,
   `read` and `exercise` never ask below `medium` (`WORK_THINK`). The log says the level was raised.
 - **RVW-4** `Thinking.for_work(request, phase, least)` is the one way a command that serves a request gets its
@@ -1323,7 +1328,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   its select box (**CLI-3**) offers, the question holding the recipe and the rows (**MOD-27**, **MOD-28**); the next
   message (a tap sends the name) is the NAME, as above. With none to show, or on a channel without buttons, they run at
   once and list the models. A command asked for in words (**CNV-18**) whose required words the person did not give asks
-  for them the same way: the model never invents them.
+  for them the same way: the model never invents them, and a line it filled that still holds the command's
+  placeholder (an uppercase word of its usage, such as `BUG` in `/fix BUG`, or `[@PROJECT]`) is taken as the
+  command sent alone: it asks at once, with no yes asked first.
 - **CNV-12** A glance (a command of kind `glance`, **CMD-1**) is answered with `glance`: the person's message goes at
   once, the answer in `GLANCE_KEPT_SECONDS`. A glance asked for in words (**CNV-18**) is answered in words instead: its
   output is turned into a short answer to what was asked, written in the channel's style (**CNV-18**); that call gets
@@ -1384,7 +1391,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
   shows `🚫 Not run` and leaves the instruction, and nothing more is said about the message: no answer in
   words follows. A message read as `new` (**INS-2**) while that first proposal waits drops it quietly (no `🚫 Not run`), leaves the
   instruction, is a no for the route (**RTE-7**), and is then taken as a new chat message; one read as `amend` stays
-  in the instruction and is proposed again, and is no no for the route. A line names the command (or
+  in the instruction and is proposed again, and is no no for the route. A first proposal that gives no line
+  (**INS-2**) leaves the instruction as `new` does, so the next message is routed, not taken as an amend. A line names the command (or
   skill) its leading words name, with or without `/`; words after the name are ignored (`skill learn mgen` names
   `/skill`, `runs` names `/runs`). A reply with a line that names none is read as `none`. With
   `none`, the answer call (`CHAT_SYSTEM`) holds the style and the live state only when there is some: what
@@ -2010,12 +2018,14 @@ model.
   new lines go through this rule again, learned under the original message's pattern; any answer to the amend ends
   it. A routed `/instruct` uses its own proposal (**INS-2**). A candidate route learned from a correction
   (**RTE-7**) is proposed even when its line is a glance, so only a yes confirms it.
-- **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance or `none` that ran with no
-  correction, an `/instruct` whose first proposal was neither cancelled nor left, an amend of it being neither,
+- **RTE-7** What the person does teaches the routes. A yes, or a quiet yes (a glance that ran with no
+  correction, an `/instruct` whose first proposal was neither cancelled nor left, or whose first line ran and exited 0, so a
+  later `/leave` takes nothing back, an amend of it being neither,
   **CNV-18**), adds the line as a
   candidate (source `model`) when no route gave it, and confirms the candidate that gave it; a reply from memory
-  (**REM-12**) is no quiet yes and teaches no route. A no retires the candidate that gave it (a model line keeps
-  nothing), and so do an amend, a left routed `/instruct` and a routed line that ran and exited nonzero (no quiet
+  (**REM-12**) is no quiet yes and teaches no route, and neither does a `none` line or a command line that asks for
+  its words (**CNV-11**): an answer in words, or a question back, carries no action to learn. A no retires the candidate that gave it (a model line keeps
+  nothing), and so do an amend, a routed `/instruct` left before its first line ran and a routed line that ran and exited nonzero (no quiet
   yes). A correction is the chat's next message within `ROUTE_CORRECTION_SECONDS` (120) that is a `/command`
   other than `/confirm`, `/cancel` or `/leave` (they answer a proposal, never correct one) or `/help` (it asks:
   no yes and no correction, so the message after it may still correct) or starts with `no` or
@@ -2144,10 +2154,11 @@ the person (**INT**).
   `DREAM_REVISE_SYSTEM` answers `{merge: [{ids, kind, gist, text}], retire: [{id, why}]}`, the newer memory
   winning where they disagree. A merged memory has the union of their sources, the earliest `first_seen`, the
   sum of their strengths, and kind `person` when any of them was; the old ones are retired "merged into mN".
-- **DRM-5** Decay, with no model, retires "faded" each memory neither recalled nor confirmed for
-  `DREAM_FORGET_DAYS` (60) whose strength is below `DREAM_KEEP_STRENGTH` (3), retires "expired" each answer
-  memory a day (`lasts` `day`) or 30 days (`month`) after its `last_seen`, and deletes the oldest dreamt episodes
-  beyond the space **REM-2** allows.
+- **DRM-5** Decay, with no model, keeps the living memories within `MEMORIES_KEPT_BYTES` (1 000 000, the length of
+  each one's JSON): over it, it retires "faded" the least used first (fewest recalls plus strength, then the oldest
+  `last_seen`), never one of strength `DREAM_KEEP_STRENGTH` (3) or more, until they fit. An answer memory that
+  lasts a day or a month (`lasts`) is among the least used once it is past that since its `last_seen`. Decay
+  deletes the oldest dreamt episodes beyond the space **REM-2** allows.
 - **DRM-6** Traits, only when this dream dreamt an episode that did not fail or changed a `person` memory, gives
   `DREAM_TRAITS_SYSTEM` the person's own words (message, request or task; never Tinker's reply) of the episodes
   this dream dreamt that did not fail, the `person` memories it changed and the living traits, and reads `{add:
@@ -2194,6 +2205,11 @@ the person (**INT**).
   `history` []; a route's `history` []) and adds `stub` true and `at`, when it was retired (a memory's
   `last_seen`, a trait's or route's last history `at`), which orders them oldest first. A stub still keeps a
   retired trait or route from being asked twice (**REM-14**, **RTE-5**). Living ones are never touched.
+  Compact also keeps three more stores within their space, deleting oldest first until they fit: the ended jobs'
+  documents (never a queued, running or paused one) within `JOBS_KEPT_BYTES` (5 000 000, each one's JSON), the
+  instructions with their run folders and backups (never the one a chat is inside, nor one with a live run) within
+  `INSTRUCTIONS_KEPT_BYTES` (2 GB, the files' sizes), and the rotated `tinker-STAMP.log.zip` files (**LOG-2**)
+  within `LOG_ZIPS_KEPT_BYTES` (50 MB).
 
 ## memory.interview (INT)
 
