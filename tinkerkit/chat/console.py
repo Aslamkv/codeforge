@@ -476,11 +476,18 @@ class ConsoleChannel(Channel):
             self.screen.count_live(**facts)
 
     def show_done(self, sent, text):
+        self.end_live_of(sent)
+        self.print_settled(sent, text.split("\n"))
+        self.forget_going(sent)
+
+    def delete(self, chat, sent):
+        self.end_live_of(sent)
+        self.forget_going(sent)
+
+    def end_live_of(self, sent):
         if self.live_owner == sent:
             self.live_owner = None
             self.screen.end_live()
-        self.print_settled(sent, text.split("\n"))
-        self.forget_going(sent)
 
     def forget_going(self, sent):
         self.began.pop(sent, None)

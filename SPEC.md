@@ -1229,9 +1229,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   The Tinkering line (what goes on now, **MSG-4**) and the lines under it stay out of the print. On a terminal with
   colour, they show above the prompt as one live block, the lines under the Tinkering line dim and indented, all redrawn
   in place; otherwise what goes on now prints as a line of its own each time it changes. When the thing is done, the
-  live block clears and only the lines not yet printed follow. `/exit` or end of input closes it at once, asking
-  nothing: the terminal reads it itself, and Tinker can be started again there. However Tinker ends, it leaves the
-  terminal as it was before Tinker read it. A plain `exit` is a chat. On a terminal, the prompt reads through
+  live block clears and only the lines not yet printed follow; a message taken out clears its live block too.
+  `/exit` or end of input closes it at once, asking nothing: the terminal reads it itself, and Tinker can be started
+  again there. However Tinker ends, it leaves the terminal as it was before Tinker read it. A plain `exit` is a chat. On a terminal, the prompt reads through
   `LineEditor` (**MSG-9**), and up and down on it go through the lines typed before, the last
   1000 kept in the home's `prompt_history`, so they outlive a restart. Typing `/` there opens `CommandMenu` (**MSG-10**)
   under the prompt, narrowed as you type; up and down move in the menu while it is open. Piped input reads lines as
@@ -1455,7 +1455,7 @@ The terminal and the chats are one conversation: the same commands, the same ans
   (`✅ jarvis added`). Any other reply is shown.
 - **CNV-19** A chat or a command line is a job at the front (**JOB-1**, **JOB-8**); while it pushes back the
   job that ran (`Talk.pausing_jobs`), its note says which job that is, and that it goes on once they have
-  their answer.
+  their answer. The answering itself is no job that runs: neither the note, the status nor the model names it.
 - **CNV-20** `Shell` serves an instruction: `propose` gives one command line from its thread (**INS-2**),
   checked before it is shown (**INS-3**); `take` hands the proposal over once; `run` starts it (**INS-4**); and
   `folded` shows a run's exit code and output.

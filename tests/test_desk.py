@@ -2606,6 +2606,16 @@ def test_running_now_lists_the_queue_in_order_from_saved_progress(home_store, tm
     assert [job["title"] for job in desk.running_now()] == ["learn go", "calc"]
 
 
+@pytest.mark.spec("CNV-19")
+def test_running_now_leaves_out_the_answering_chat(home_store, tmp_path):
+    desk = Desk([Recorder()], tmp_path)
+    keep_job(home_store, 1, os.getpid(), snapshot(title="calc"), title="calc", state="queued")
+    add_back(1)
+    keep_job(home_store, 2, os.getpid(), None, command="chat", title="chat")
+    Queue.add_front(2)
+    assert [job["title"] for job in desk.running_now()] == ["calc"]
+
+
 @pytest.mark.spec("CNV-7")
 def test_desk_refuses_a_chat_another_tinker_listens_to(desk):
     _, _, script = desk

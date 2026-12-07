@@ -2295,7 +2295,7 @@ class Desk:
 
     def running_now(self):
         ordered = Queue.ordered()
-        jobs = [job for job in (Jobs.get(number) for number in ordered) if job]
+        jobs = [job for job in (Jobs.get(number) for number in ordered) if job and job["command"] != "chat"]
         return [self.running(job, job["number"] == ordered[0]) for job in jobs]
 
     def running(self, job, at_head):

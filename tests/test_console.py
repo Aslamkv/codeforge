@@ -1154,6 +1154,23 @@ def test_a_done_message_forgets_how_it_went(monkeypatch, clock):
 
 
 @pytest.mark.spec("CNV-6")
+def test_a_message_taken_out_clears_the_live_line_it_owns(monkeypatch, clock):
+    console = live_console(monkeypatch)
+    shown = console.show("console", None, "⏸ **Pausing** chat to answer you.")
+    gone = drawn_after(lambda: console.delete("console", shown[0]))
+    assert gone == block_taken_out(1)
+    assert console.live_owner is None and console.began == {}
+
+
+@pytest.mark.spec("CNV-6")
+def test_a_message_taken_out_leaves_a_live_line_it_does_not_own(monkeypatch, clock):
+    console = live_console(monkeypatch)
+    console.show("console", None, CALC_WRITING_NOW, doing="Writing")
+    assert drawn_after(lambda: console.delete("console", "other")) == ""
+    assert console.screen.live == ("Writing", 100.0, {})
+
+
+@pytest.mark.spec("CNV-6")
 def test_a_jobs_live_line_counts_from_when_the_job_began(monkeypatch, clock):
     monkeypatch.setattr(time, "time", lambda: 5000.0)
     console = live_console(monkeypatch)
