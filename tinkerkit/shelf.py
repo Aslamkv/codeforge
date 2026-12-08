@@ -404,13 +404,14 @@ class Readings:
         return found
 
 
-def answered_inside(number, question):
-    entry = Readings.get(number)
+def answered_inside(numbers, question):
+    entries = [Readings.get(number) for number in numbers]
+    titles = " · ".join(entry["title"] for entry in entries)
     system = {
         "role": "system",
-        "content": Prompts.INSIDE_READING.format(title=entry["title"]) + traits_part(question),
+        "content": Prompts.INSIDE_READING.format(title=titles) + traits_part(question),
     }
-    return Models.quick_reply([system, inside_question(entry, question)], Senses.REPLY_TOKENS)
+    return Models.quick_reply([system, inside_question(entries, question)], Senses.REPLY_TOKENS)
 
 
 class Shelf(Subsystem):
@@ -419,9 +420,7 @@ class Shelf(Subsystem):
     def handle(self, words, voice):
         words = words[1:]
         if words[0] == "list":
-            return show_list(
-                int(words[1]) if words[1:] else 1, int(os.environ.get("TINKER_INSIDE") or 0) or None
-            )
+            return show_list(int(words[1]) if words[1:] else 1, inside_numbers())
         if words[0] == "show":
             return show(job_number(words[1]))
         if words[0] == "rename":
@@ -430,7 +429,8 @@ class Shelf(Subsystem):
             return forgotten([job_number(word) for word in words[1:]], self.yes)
         number = job_number(words[0])
         if number is None:
-            Shelf.keep_reading(words[0], voice)
+            for source in sources(words):
+                Shelf.keep_reading(source, voice)
             return
         if words[1:2] != ["learn"]:
             heard_again(number)
@@ -458,35 +458,58 @@ class Shelf(Subsystem):
             lambda tracker, model: Reader(model, tracker).read(number, focus),
         )
 
-    def entered(self, words):
-        entry = self.found(words)
-        return (entry["number"], entry["title"]) if entry and entry["chapters"] else None
+    @staticmethod
+    def sources(words):
+        return sources(words)
+
+    def entered(self, sources):
+        return [(entry["number"], entry["title"]) for entry in self.kept(sources) if entry["chapters"]]
 
     @staticmethod
-    def found(words):
-        number = job_number(words[0]) if len(words) == 1 else None
+    def kept(sources):
+        number = job_number(sources[0]) if len(sources) == 1 else None
         if number:
-            return Readings.get(number)
-        source = " ".join(words)
-        return next((entry for entry in Readings.all().values() if entry["source"] == source), None)
+            entry = Readings.get(number)
+            return [entry] if entry else []
+        return [entry for source in sources if (entry := reading_of(source))]
 
     @staticmethod
     def exists(number):
         return Readings.get(number) is not None
 
     @staticmethod
-    def answered(number, text):
-        return answered_inside(number, text)
+    def answered(numbers, text):
+        return answered_inside(numbers, text)
 
 
-def inside_question(entry, question):
-    passages = Readings.passages([entry["number"]], question)
+def sources(words):
+    return words if all(map(is_source, words)) else [" ".join(words)]
+
+
+def is_source(word):
+    return word.startswith(("http://", "https://")) or Path(word).expanduser().exists()
+
+
+def reading_of(source):
+    return next((entry for entry in Readings.all().values() if entry["source"] == source), None)
+
+
+def inside_numbers():
+    return {int(number) for number in os.environ.get("TINKER_INSIDE", "").split()}
+
+
+def inside_question(entries, question):
+    passages = Readings.passages([entry["number"] for entry in entries], question)
     shown = "\n\n".join(f"[{passage['source']}]\n{passage['text']}" for passage in passages)
     message = {"role": "user", "content": f"Passages:\n{shown}\n\nQuestion: {question}"}
-    if kind_of(entry) == "image" and "vision" in Models.senses():
-        image = Home.reading_file(entry["file"]).read_bytes()
-        message["images"] = [base64.b64encode(image).decode()]
+    images = [entry for entry in entries if kind_of(entry) == "image"]
+    if images and "vision" in Models.senses():
+        message["images"] = [image_bytes(entry) for entry in images]
     return message
+
+
+def image_bytes(entry):
+    return base64.b64encode(Home.reading_file(entry["file"]).read_bytes()).decode()
 
 
 def read_ending(entry, new, chapters):
@@ -518,7 +541,7 @@ def read_ending(entry, new, chapters):
     )
 
 
-def show_list(page=1, inside=None):
+def show_list(page=1, inside=frozenset()):
     readings, pages = Numbered.page(READINGS.newest(), page)
     if not readings:
         say.info("Nothing on the reading list: tinker read FILE | URL adds one (in a chat: attach it).", "📭")
@@ -531,10 +554,10 @@ def show_list(page=1, inside=None):
     say.info("tinker read show #N shows one; tinker read #N goes on with it.", "👉")
 
 
-def listed(entry, inside=None):
+def listed(entry, inside=frozenset()):
     size = f" · {byte_size(entry['size'])}" if entry.get("size") else ""
     mark = " ✓" if entry.get("learned") else ""
-    here = " ← inside" if entry["number"] == inside else ""
+    here = " ← inside" if entry["number"] in inside else ""
     return (
         f"#{entry['number']} {KIND_ICONS[kind_of(entry)]} {entry['title']}: {progress(entry)}{size} · added "
         f"{day_added(entry)}{mark}{here}"

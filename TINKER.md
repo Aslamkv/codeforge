@@ -496,6 +496,7 @@ terms tell which). Each chapter is saved once learned, so you can ask about it w
 ```sh
 tinker read ~/Books/clean-architecture.epub          # a file: EPUB, DOCX, PDF, Markdown, text, image or audio
 tinker read https://example.org/files/my-book.epub   # a link that downloads it
+tinker read notes.md slides.pdf                      # several files or links: one reading each
 tinker read list [PAGE]                              # the reading list, a page at a time: kind, size, day added, ✓ when learned
 tinker read show #1                                  # one reading: its summary, each chapter, read or not, and what it taught
 tinker read rename #1 Clean Architecture             # give it a new title
@@ -513,7 +514,9 @@ In a chat, keeping a file takes you inside it: every message is answered from it
 another, or deleting it. The prompt shows `📕 #1 Title ›` while inside, and on Telegram each answer has a
 "📕 Leave #1" button. `/read #1` goes back inside. On a terminal, drop a file to keep it; a path followed by a
 question keeps it and answers. On Telegram, send a document, photo, voice note or audio, with the question as its
-caption. Telegram lets a bot download files of up to 20 MB, so send a link for a bigger one. A share link (Google
+caption. Several photos sent together (an album) become one reading each, and the chat goes inside all of
+them at once: the prompt names each (`📕 #1 A · #2 B ›`), `/read list` marks each `← inside`, and a question is
+answered from all of them together. Telegram lets a bot download files of up to 20 MB, so send a link for a bigger one. A share link (Google
 Drive, Dropbox, iCloud) must be its download link (Dropbox's ends in `?dl=1`).
 
 Learning is a [job](#jobs-) with its own job number (`tinker jobs` shows it, apart from the reading number): it

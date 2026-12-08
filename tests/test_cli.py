@@ -26,6 +26,21 @@ def parse(*argv):
     return Cli.parse(list(argv))
 
 
+def test_read_of_several_existing_files_keeps_each(tmp_path):
+    first, second = tmp_path / "a.png", tmp_path / "b.png"
+    first.write_text("a")
+    second.write_text("b")
+    assert parse("read", str(first), str(second)).read == [str(first), str(second)]
+
+
+def test_read_of_one_source_or_spaced_path_stays_one(tmp_path):
+    spaced = tmp_path / "my notes.txt"
+    spaced.write_text("n")
+    assert parse("read", str(spaced)).read == [str(spaced)]
+    assert parse("read", *str(spaced).split(" ")).read == [str(spaced)]
+    assert parse("read", "some", "words").read == ["some words"]
+
+
 def registered(folder, run_id="abc123", **record):
     folder.mkdir(parents=True, exist_ok=True)
     Runs.save(dict(Runs.new_record("a calculator", folder, None), id=run_id, **record), folder)

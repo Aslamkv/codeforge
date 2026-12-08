@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import shlex
 import socket
 import stat
 import sys
@@ -444,6 +445,68 @@ def test_a_file_sent_to_a_group_is_taken_only_with_an_addressed_caption(monkeypa
     ]
     api = BotAPI(getUpdates=[updates], getMe={"id": 99, "username": "tinkerbot"})
     assert [message.text for message in telegram(api).receive(1)] == ["/read /tmp/notes.txt", "summarise it"]
+
+
+def album_part(number, chat=None, **fields):
+    photo = [{"file_id": f"S{number}", "file_size": 1}, {"file_id": f"F{number}", "file_size": 9}]
+    message = {"message_id": number, "chat": chat or {"id": 42}, "media_group_id": "G", "photo": photo}
+    return {"update_id": number, "message": message | fields}
+
+
+def received_album(monkeypatch, polls, **answers):
+    monkeypatch.setattr(
+        TelegramChannel, "downloaded", lambda self, file_id, name: Path("/tmp/my album") / name
+    )
+    api = BotAPI(getUpdates=polls, **answers)
+    channel = telegram(api)
+    texts = [[message.text for message in channel.receive(5)] for _ in polls]
+    waits = [call["timeout"] for path, call in api.calls if path.endswith("getUpdates")]
+    return texts, waits, api
+
+
+@pytest.mark.spec("CHN-9")
+def test_an_album_over_two_polls_is_one_read_of_every_photo_then_its_caption(monkeypatch):
+    polls = [[album_part(5)], [album_part(6, caption="compare them")], []]
+    texts, waits, _ = received_album(monkeypatch, polls)
+    paths = ["/tmp/my album/photo-5.jpg", "/tmp/my album/photo-6.jpg"]
+    assert texts == [[], [], ["/read " + shlex.join(paths), "compare them"]]
+    assert waits == ["5", str(channels.ALBUM_SECONDS), str(channels.ALBUM_SECONDS)]
+
+
+@pytest.mark.spec("CHN-9")
+def test_an_album_photo_that_cannot_be_taken_is_said_and_the_rest_read(monkeypatch):
+    polls = [[album_part(5), album_part(6, photo=[{"file_id": "F6", "file_size": 30_000_000}])], []]
+    texts, _, api = received_album(monkeypatch, polls, sendMessage={"message_id": 9})
+    assert texts == [[], ["/read " + shlex.quote("/tmp/my album/photo-5.jpg")]]
+    assert "photo-6.jpg is larger than a bot may download" in api.calls[-1][1]["text"]
+
+
+@pytest.mark.spec("CHN-9")
+def test_photos_sent_one_by_one_stay_separate_reads(monkeypatch):
+    monkeypatch.setattr(TelegramChannel, "downloaded", lambda self, file_id, name: f"/tmp/{name}")
+    photo = [{"file_id": "F", "file_size": 1}]
+    updates = [
+        {"update_id": number, "message": {"message_id": number, "chat": {"id": 42}, "photo": photo}}
+        for number in (5, 6)
+    ]
+    assert [message.text for message in telegram(BotAPI(getUpdates=[updates])).receive(1)] == [
+        "/read /tmp/photo.jpg",
+        "/read /tmp/photo.jpg",
+    ]
+
+
+@pytest.mark.spec("CHN-12")
+def test_an_album_sent_to_a_group_is_taken_only_with_an_addressed_caption(monkeypatch):
+    group = {"id": 42, "type": "supergroup"}
+    me = {"getMe": {"id": 99, "username": "tinkerbot"}}
+    unaddressed = [[album_part(5, group), album_part(6, group, caption="look")], []]
+    assert received_album(monkeypatch, unaddressed, **me)[0] == [[], []]
+    addressed = [[album_part(5, group), album_part(6, group, caption="t which is older?")], []]
+    paths = ["/tmp/my album/photo-5.jpg", "/tmp/my album/photo-6.jpg"]
+    assert received_album(monkeypatch, addressed, **me)[0] == [
+        [],
+        ["/read " + shlex.join(paths), "which is older?"],
+    ]
 
 
 @pytest.mark.spec("CNV-24")

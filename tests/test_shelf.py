@@ -212,7 +212,7 @@ def test_a_question_inside_a_reading_is_answered_from_its_passages(tmp_path, hom
     asked, _ = sensing(monkeypatch)
     kept(craft(tmp_path))
     passage = Readings.passages([1], "naming")[0]
-    assert answered_inside(1, "What about naming?") == "What the model read, call 1."
+    assert answered_inside([1], "What about naming?") == "What the model read, call 1."
     [[system, user]] = asked
     assert system["role"] == "system" and Readings.get(1)["title"] in system["content"]
     assert passage["text"] in user["content"] and "What about naming?" in user["content"]
@@ -235,7 +235,7 @@ def test_a_question_inside_a_reading_gets_the_persons_traits(tmp_path, home_stor
     Traits(Retriever(None)).apply([trait | {"confirmed": True}])
     asked, _ = sensing(monkeypatch)
     kept(craft(tmp_path))
-    answered_inside(1, "What about naming?")
+    answered_inside([1], "What about naming?")
     [[system, _]] = asked
     assert system["content"].endswith(
         "\n\n## Who the person is and how they want you to be\n- Answers in short sentences"
@@ -246,11 +246,29 @@ def test_a_question_inside_a_reading_gets_the_persons_traits(tmp_path, home_stor
 def test_a_question_inside_an_image_shows_it_only_to_a_model_that_sees(tmp_path, home_store, monkeypatch):
     asked, _ = sensing(monkeypatch)
     kept(written(tmp_path, "whiteboard.png", PNG))
-    answered_inside(1, "What is drawn?")
+    answered_inside([1], "What is drawn?")
     assert asked[-1][-1]["images"] == [base64.b64encode(PNG).decode()]
     monkeypatch.setattr(Models, "senses", staticmethod(lambda: ()))
-    answered_inside(1, "What is drawn?")
+    answered_inside([1], "What is drawn?")
     assert "images" not in asked[-1][-1]
+
+
+@pytest.mark.spec("CNV-25")
+def test_a_question_inside_several_readings_is_answered_in_one_call_from_all_of_them(
+    tmp_path, home_store, monkeypatch
+):
+    asked, _ = sensing(monkeypatch)
+    kept(craft(tmp_path))
+    kept(written(tmp_path, "whiteboard.png", PNG))
+    kept(written(tmp_path, "sketch.png", PNG + b"2"))
+    passages = Readings.passages([1, 2, 3], "What about naming?")
+    calls = len(asked)
+    answered_inside([1, 2, 3], "What about naming?")
+    assert len(asked) == calls + 1
+    [system, user] = asked[-1]
+    assert all(Readings.get(number)["title"] in system["content"] for number in (1, 2, 3))
+    assert all(passage["text"] in user["content"] for passage in passages)
+    assert user["images"] == [base64.b64encode(PNG).decode(), base64.b64encode(PNG + b"2").decode()]
 
 
 @pytest.mark.spec("CNV-25")
@@ -258,20 +276,55 @@ def test_a_reading_with_chapters_is_entered_by_its_number_or_the_source_just_kep
     source = craft(tmp_path)
     kept(source)
     title = Readings.get(1)["title"]
-    assert Shelf().entered(["#1"]) == (1, title)
-    assert Shelf().entered([source]) == (1, title)
-    assert Shelf().entered(["#1", "learn"]) is None
-    assert Shelf().entered(["#2"]) is None
-    assert Shelf().entered([str(tmp_path / "other.md")]) is None
+    assert Shelf().entered(["#1"]) == [(1, title)]
+    assert Shelf().entered([source]) == [(1, title)]
+    assert Shelf().entered(["#1", "learn"]) == []
+    assert Shelf().entered(["#2"]) == []
+    assert Shelf().entered([str(tmp_path / "other.md")]) == []
     assert Shelf().exists(1) and not Shelf().exists(2)
+
+
+@pytest.mark.spec("RDG-14", "CNV-25")
+def test_several_sources_are_each_kept_and_every_one_with_chapters_is_entered(
+    tmp_path, home_store, monkeypatch
+):
+    monkeypatch.setattr(
+        shelf, "kept", lambda source, beyond=False: kept_sources.append(source) or kept(source)
+    )
+    kept_sources = []
+    first, second, binary = (
+        craft(tmp_path),
+        second_edition(tmp_path),
+        written(tmp_path, "x.bin", b"\x00\x01binary"),
+    )
+    Shelf().handle(["read", first, second, binary], AskedVoice(False))
+    assert kept_sources == [first, second, binary]
+    titles = {number: Readings.get(number)["title"] for number in (1, 2)}
+    assert Shelf().entered([first, second, binary]) == [(1, titles[1]), (2, titles[2])]
+
+
+@pytest.mark.spec("RDG-14")
+def test_words_that_are_not_all_files_or_urls_are_one_source(tmp_path, home_store, monkeypatch):
+    kept_sources = []
+    monkeypatch.setattr(shelf, "kept", lambda source, beyond=False: kept_sources.append(source))
+    spaced = craft(tmp_path, "my notes.md")
+    Shelf().handle(["read", *spaced.split(" ")], AskedVoice(False))
+    Shelf().handle(["read", "https://example.com/a", str(tmp_path / "missing.md")], AskedVoice(False))
+    Shelf().handle(["read", "https://example.com/a", "http://example.com/b"], AskedVoice(False))
+    assert kept_sources == [
+        spaced,
+        f"https://example.com/a {tmp_path / 'missing.md'}",
+        "https://example.com/a",
+        "http://example.com/b",
+    ]
 
 
 @pytest.mark.spec("CNV-25")
 def test_a_reading_kept_with_no_chapters_is_not_entered(tmp_path, home_store, capsys):
     path = written(tmp_path, "x.bin", b"\x00\x01binary")
     kept(path)
-    assert Shelf().entered(["#1"]) is None
-    assert Shelf().entered([path]) is None
+    assert Shelf().entered(["#1"]) == []
+    assert Shelf().entered([path]) == []
 
 
 @pytest.mark.spec("RDG-8")
@@ -867,12 +920,24 @@ def test_in_a_chat_the_reading_list_marks_the_one_the_person_is_inside(tmp_path,
     kept(craft(tmp_path))
     kept(second_edition(tmp_path))
     capsys.readouterr()
-    show_list(inside=1)
+    show_list(inside={1})
     lines = capsys.readouterr().out.splitlines()
     marked = [line for line in lines if "← inside" in line]
     assert len(marked) == 1 and "#1 " in marked[0] and marked[0].endswith(" ← inside")
+    show_list(inside={1, 2})
+    marked = [line for line in capsys.readouterr().out.splitlines() if "← inside" in line]
+    assert len(marked) == 2 and all(line.endswith(" ← inside") for line in marked)
     show_list()
     assert "← inside" not in capsys.readouterr().out
+
+
+@pytest.mark.spec("RDG-15")
+def test_the_read_list_takes_every_number_the_chat_is_inside(home_store, monkeypatch):
+    seen = []
+    monkeypatch.setenv("TINKER_INSIDE", "1 3")
+    monkeypatch.setattr(shelf, "show_list", lambda page, inside: seen.append(inside))
+    Shelf().handle(["read", "list"], AskedVoice(False))
+    assert seen == [{1, 3}]
 
 
 class AskedVoice:
@@ -899,7 +964,7 @@ def test_the_shelf_handles_the_read_command_and_gives_forget_the_persons_yes(hom
     assert Shelf.COMMANDS == ("read",)
     Shelf(False).handle(["read", "list"], AskedVoice(False))
     Shelf(True).handle(["read", "forget", "#1", "#2"], AskedVoice(False))
-    assert seen == [("show_list", 1, None), ("forgotten", [1, 2], True)]
+    assert seen == [("show_list", 1, set()), ("forgotten", [1, 2], True)]
 
 
 @pytest.mark.spec("TNK-1")

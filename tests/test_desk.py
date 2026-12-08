@@ -190,7 +190,7 @@ def test_console_shows_a_line_sent_again_after_the_prompt_it_was_typed_at(monkey
 
 
 @pytest.mark.spec("CNV-6")
-@pytest.mark.parametrize("mode", [InsideReading(3, "Small Craft"), InsideInterview(NoInterview())])
+@pytest.mark.parametrize("mode", [InsideReading(((3, "Small Craft"),)), InsideInterview(NoInterview())])
 def test_console_keeps_the_plain_prompt_for_piped_input_inside_a_mode(monkeypatch, mode):
     colour_terminal(monkeypatch)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
@@ -3401,10 +3401,12 @@ def test_knowledge_with_words_is_browsed_in_a_chat(desk, monkeypatch):
 def inside(desk, monkeypatch):
     desk, channel, _ = desk
     asked = []
-    monkeypatch.setattr(Shelf, "entered", lambda self, words: (3, "Small Craft"))
+    monkeypatch.setattr(Shelf, "entered", lambda self, words: [(3, "Small Craft")])
     monkeypatch.setattr(Shelf, "exists", staticmethod(lambda number: True))
     monkeypatch.setattr(
-        Shelf, "answered", staticmethod(lambda number, text: asked.append((number, text)) or "It is a boat.")
+        Shelf,
+        "answered",
+        staticmethod(lambda numbers, text: asked.append((numbers, text)) or "It is a boat."),
     )
     monkeypatch.setattr(desk.talk, "answer", lambda channel, message, *rest, **options: asked.append("talk"))
     desk.handle(channel, Message("1", "/read book.pdf"))
@@ -3414,7 +3416,7 @@ def inside(desk, monkeypatch):
 @pytest.mark.spec("CNV-25")
 def test_keeping_a_reading_with_chapters_enters_it_in_one_line_saying_how_to_leave(inside):
     desk, channel, _ = inside
-    assert desk.inside == {"1": (3, "Small Craft")}
+    assert desk.inside == {"1": InsideReading(((3, "Small Craft"),))}
     assert channel.texts()[-1].endswith(
         "\n📕 **Inside #3 Small Craft**: ask me about it · `/leave` leaves it"
     )
@@ -3424,7 +3426,7 @@ def test_keeping_a_reading_with_chapters_enters_it_in_one_line_saying_how_to_lea
 def test_inside_a_reading_a_plain_message_is_answered_by_the_shelf_not_the_chat(inside):
     desk, channel, asked = inside
     desk.handle(channel, Message("1", "what is it"))
-    assert asked == [(3, "what is it")] and channel.texts()[-1] == "It is a boat."
+    assert asked == [((3,), "what is it")] and channel.texts()[-1] == "It is a boat."
 
 
 @pytest.mark.spec("CNV-25")
@@ -4642,7 +4644,7 @@ def test_the_channel_is_told_on_entering_and_leaving_a_reading(inside):
     desk, channel, _ = inside
     desk.handle(channel, Message("1", "/leave"))
     told = [(chat, reading) for kind, chat, _, reading in channel.log if kind == "inside"]
-    assert told == [("1", (3, "Small Craft")), ("1", None)]
+    assert told == [("1", InsideReading(((3, "Small Craft"),))), ("1", None)]
 
 
 @pytest.mark.spec("CNV-25")
@@ -4693,10 +4695,56 @@ def test_the_terminal_prompt_names_the_reading_while_inside(monkeypatch):
     monkeypatch.setattr("tinkerkit.chat.console.typed_here", lambda: True)
     channel = ConsoleChannel()
     plain = channel.prompt()
-    channel.now_inside("console", InsideReading(3, "Small Craft"))
+    channel.now_inside("console", InsideReading(((3, "Small Craft"),)))
     assert channel.prompt() == "📕 #3 Small Craft › "
     channel.now_inside("console", None)
     assert channel.prompt() == plain
+
+
+@pytest.mark.spec("CNV-25")
+def test_inside_several_readings_every_line_names_each_and_any_gone_leaves(monkeypatch):
+    monkeypatch.setattr("tinkerkit.chat.console.typed_here", lambda: True)
+    album = InsideReading(((1, "A"), (2, "B")))
+    channel = ConsoleChannel()
+    channel.now_inside("console", album)
+    assert channel.prompt() == "📕 #1 A · #2 B › "
+    assert "📕 **Inside #1 A · #2 B**: ask me about it" in album.entered_line("console")
+    assert album.left_line() == "📕 **Left #1 A · #2 B**"
+    assert album.env() == {"TINKER_INSIDE": "1 2"}
+    assert album.leave_button() == "📕 Leave #1 #2"
+    assert not album.gone(types.SimpleNamespace(exists=lambda number: True))
+    assert album.gone(types.SimpleNamespace(exists=lambda number: number == 1))
+
+
+@pytest.mark.spec("CNV-25")
+def test_an_album_enters_every_reading_and_is_answered_from_all(inside, monkeypatch):
+    desk, channel, asked = inside
+    desk.handle(channel, Message("1", "/leave"))
+    monkeypatch.setattr(Shelf, "entered", lambda self, words: [(3, "Small Craft"), (4, "Boats")])
+    desk.handle(channel, Message("1", "/read a.png b.png"))
+    assert desk.inside == {"1": InsideReading(((3, "Small Craft"), (4, "Boats")))}
+    desk.handle(channel, Message("1", "what is it"))
+    assert asked[-1] == ((3, 4), "what is it")
+    assert channel.log[-1] == ("leave", "1", channel.newest["1"], "📕 Leave #3 #4")
+
+
+@pytest.mark.spec("CNV-25", "RDG-14")
+def test_an_album_whose_downloaded_copies_are_removed_on_keeping_still_enters_every_reading(
+    desk, tmp_path, monkeypatch
+):
+    desk, channel, _ = desk
+    photos = [tmp_path / "photo-1.jpg", tmp_path / "photo-2.jpg"]
+    for photo in photos:
+        photo.write_bytes(b"jpg")
+    kept = {
+        number: {"number": number, "title": f"Photo {number}", "source": str(photo), "chapters": [{}]}
+        for number, photo in enumerate(photos, 1)
+    }
+    monkeypatch.setattr("tinkerkit.shelf.Readings", types.SimpleNamespace(all=lambda: kept, get=kept.get))
+    keeping = lambda words, **options: [photo.unlink() for photo in photos] and "kept"
+    monkeypatch.setattr(desk, "tinker", keeping)
+    desk.handle(channel, Message("1", f"/read {photos[0]} {photos[1]}"))
+    assert desk.inside == {"1": InsideReading(((1, "Photo 1"), (2, "Photo 2")))}
 
 
 ENTERED = "💬 **Interview**: answer, /skip · /leave leaves it"
@@ -5031,10 +5079,10 @@ def test_entering_the_interview_takes_its_turn_once(inside, monkeypatch):
 @pytest.mark.spec("CNV-25")
 def test_entering_a_reading_leaves_the_interview(interviewing, monkeypatch):
     desk, channel, _, _ = interviewing
-    monkeypatch.setattr(Shelf, "entered", lambda self, words: (3, "Small Craft"))
+    monkeypatch.setattr(Shelf, "entered", lambda self, words: [(3, "Small Craft")])
     monkeypatch.setattr(Shelf, "exists", staticmethod(lambda number: True))
     desk.handle(channel, Message("1", "/read book.pdf"))
-    assert desk.inside == {"1": (3, "Small Craft")}
+    assert desk.inside == {"1": InsideReading(((3, "Small Craft"),))}
 
 
 @pytest.mark.spec("INT-1")
@@ -5244,7 +5292,7 @@ def test_the_terminal_prompt_names_the_job_while_inside(monkeypatch):
 @pytest.mark.spec("CNV-25")
 def test_a_reading_kept_with_no_chapters_is_not_entered(desk, monkeypatch):
     desk, channel, _ = desk
-    monkeypatch.setattr(Shelf, "entered", lambda self, words: None)
+    monkeypatch.setattr(Shelf, "entered", lambda self, words: [])
     desk.handle(channel, Message("1", "/read note.txt"))
     assert desk.inside == {} and "📕" not in channel.texts()[-1]
 

@@ -553,7 +553,7 @@ class Cli:
             if words[1:2] in ([], ["learn"]):
                 return words[:2] + ([" ".join(words[2:]).strip(" \"'“”")] if words[2:] else [])
             parser.error('use tinker read #N, or tinker read #N learn ["WHAT"]')
-        return [Cli.non_empty(" ".join(words), "read", parser)]
+        return [Cli.non_empty(source, "read", parser) for source in shelf.sources(words)]
 
     @staticmethod
     def knowledge_words(given, parser):

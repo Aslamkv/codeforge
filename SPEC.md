@@ -1482,9 +1482,11 @@ The terminal and the chats are one conversation: the same commands, the same ans
   the job leaves the queue its message shows its last lines and how it ended, and the chat leaves the job; a job
   whose record is gone meanwhile shows `#N gone Title`. A job not in the queue is not entered: its view is shown once. The terminal's prompt is `⚙️ #N Title ›` while
   inside; on a channel with buttons the job's message gets a "⚙️ Leave #N" button whose tap sends `/leave`. A chat is inside a reading once it keeps one (`read FILE|URL`, a file dropped or sent, **CNV-26**,
-  **CHN-9**) or the person sends `read #N`; a reading kept with no chapters is not entered. Entering says so in
-  one line with how to leave. Inside, a plain message is answered in one model call from that reading's passages
-  most about it (**RDG-13**), with its image when it is one and the model sees (**MOD-23**): no command is named
+  **CHN-9**) or the person sends `read #N`; a reading kept with no chapters is not entered. A `read` of several
+  sources (an album) enters every one kept with chapters at once, and the chat is inside them together until it
+  leaves or one is deleted. Entering says so in
+  one line with how to leave. Inside, a plain message is answered in one model call from those readings' passages
+  most about it (**RDG-13**), with each image among them when the model sees (**MOD-23**): no command is named
   from it and no answer memory is looked up or kept (**REM-12**). A `/command` still runs. `/leave` leaves it,
   and so does entering another or deleting it (**RDG-15**). The terminal's prompt is `📕 #N Title ›` while
   inside; on a channel with buttons (Telegram) each answer inside gets a "📕 Leave #N" button whose tap sends
@@ -1541,7 +1543,11 @@ The chat plugin: Telegram, and `tinker channel`.
   downloaded into the home (`Home.reading_file`) and taken as `read PATH`: the link Telegram gives a bot holds
   its token, so it is never passed on. Its caption is a question, answered inside the reading once it is kept
   (**CNV-25**). A file over `TELEGRAM_MAX_DOWNLOAD_BYTES`, or one that cannot be downloaded, is said to the
-  person, and nothing is read. A file from any other chat is ignored.
+  person, and nothing is read. A file from any other chat is ignored. The photos of an album (Telegram sends
+  each as its own message with the same `media_group_id`) are taken together once a poll of `ALBUM_SECONDS`
+  brings no more of them: each is downloaded as `photo-MESSAGE_ID.jpg`, so none overwrites another, and the
+  album is one `read PATH...` (each path quoted) followed by its caption. In a group chat (**CHN-12**) the
+  album is taken when its caption is addressed to Tinker.
 - **CHN-10** Every connection to Telegram (`TelegramChannel.connection`), in this Tinker and in the goodbye it
   hands on, gives each of the host's addresses `CONNECT_SECONDS` to connect and `CONNECT_SECONDS` for the TLS
   handshake after it, in the order the system lists them, so an IPv6 route whose connect or handshake hangs
@@ -2348,10 +2354,12 @@ is learned from, the core ones first, and saved as soon as it is read. What it t
   chapters, so a stopped or pushed-back learn goes on with what is not read, and nothing is fetched again. Its
   tracker moves through its steps (`READ_STEPS`, **PRJ-16**): survey, chapters, and ends with what was read now
   (chapters and principles changed), the chapters read, the principles kept in its scope, whether builds use it,
-  and what to do next. `tinker read #N` on the command line is `read show #N`.
+  and what to do next. `tinker read #N` on the command line is `read show #N`. `read SOURCE SOURCE...`, whose
+  words are each an existing file or a URL, keeps each source in turn as `read SOURCE` does; otherwise the words
+  are one source (a path with spaces).
 - **RDG-15** `read list [PAGE]` shows the shelf by page ([State](#state)), one line each: `#N`, the kind's icon (📕
   book, 📄 document, 🖼 image, 🎧 audio), the title, how much is read (`N of M chapters read · K principle(s)`),
-  its size, the day it was added (the day alone, no time), ✓ when learned, and in a chat `← inside` on the one the
+  its size, the day it was added (the day alone, no time), ✓ when learned, and in a chat `← inside` on each one the
   person is inside. `read show #N` shows its kind, source, file, size, the day it was added, its summary (before a
   learn: that there is none yet and `read #N learn` writes one) and each chapter with its state and principles. `read rename #N TITLE` gives it a new title. All three are glances
   (**CMD-1**). `read forget #N...` and `clear read [#N...]` delete those readings (every one with no number for

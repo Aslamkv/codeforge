@@ -6,6 +6,7 @@ lazy import mimetypes
 lazy import queue
 lazy import re
 lazy import secrets
+lazy import shlex
 lazy import socket
 lazy import ssl
 lazy import sys
@@ -47,6 +48,7 @@ TELEGRAM_MAX_MENU_DESCRIPTION_CHARS = 256
 TELEGRAM_MAX_PLACEHOLDER_CHARS = 64
 TELEGRAM_CALLBACK_DATA_BYTES = 64
 TELEGRAM_MAX_DOWNLOAD_BYTES = 20_000_000
+ALBUM_SECONDS = 1
 SENT_FILE_DOWNLOAD_TIMEOUT = 120
 GROUP_CHAT_TYPES = frozenset({"group", "supergroup"})
 GROUP_ADDRESSES = (r"t\s+(.+)", r"@{handle}\b\s*(.*)", r"(/\w+)@{handle}\b(.*)")
@@ -302,6 +304,7 @@ class TelegramChannel(Channel):
         self.fresh_offered = set()
         self.state = "connecting…"
         self.identity = None
+        self.albums = {}
 
     def handle(self):
         return "@" + self.me()["username"]
@@ -312,21 +315,58 @@ class TelegramChannel(Channel):
         return self.identity
 
     def receive(self, timeout):
+        wait = ALBUM_SECONDS if self.albums else timeout
         try:
-            updates = self.call("getUpdates", wait=timeout + 10, offset=self.offset, timeout=int(timeout))
+            updates = self.call("getUpdates", wait=wait + 10, offset=self.offset, timeout=int(wait))
         except OSError:
             return self.nothing_while_the_network_is_gone(timeout)
-        messages = []
+        messages, arrived = [], set()
         for update in updates:
             self.offset = update["update_id"] + 1
             if update.get("callback_query"):
                 messages.extend(self.tapped(update["callback_query"]))
             message = update.get("message") or {}
-            for words in self.words_in(self.addressed(message)):
-                messages.append(self.message_of(dict(message, text=words)))
-                self.last_words_by_chat[str(message["chat"]["id"])] = (words, time.monotonic())
+            if self.album_of(message):
+                arrived.add(self.held(message))
+            else:
+                messages.extend(self.messages_of(message, self.words_in(self.addressed(message))))
             if message.get("message_id"):
                 self.seen(str(message["chat"]["id"]), message["message_id"])
+        for album in set(self.albums) - arrived:
+            messages.extend(self.album_taken(self.albums.pop(album)))
+        return messages
+
+    def album_of(self, message):
+        if message.get("media_group_id") and self.file_kind(message):
+            return (str(message["chat"]["id"]), message["media_group_id"])
+        return None
+
+    def held(self, message):
+        album = self.album_of(message)
+        self.albums.setdefault(album, []).append(message)
+        return album
+
+    def album_taken(self, parts):
+        captioned = self.addressed(next((part for part in parts if part.get("caption")), parts[0]))
+        if not captioned:
+            return []
+        chat = str(captioned["chat"]["id"])
+        found = (
+            self.file_in(chat, kind, part[kind], part["message_id"])
+            for part in parts
+            for kind in [self.file_kind(part)]
+        )
+        paths = [str(path) for path in found if path is not None]
+        if not paths:
+            return []
+        caption = [captioned["caption"]] if captioned.get("caption") else []
+        return self.messages_of(captioned, ["/read " + " ".join(map(shlex.quote, paths)), *caption])
+
+    def messages_of(self, message, words_said):
+        messages = []
+        for words in words_said:
+            messages.append(self.message_of(dict(message, text=words)))
+            self.last_words_by_chat[str(message["chat"]["id"])] = (words, time.monotonic())
         return messages
 
     def tapped(self, query):
@@ -391,9 +431,9 @@ class TelegramChannel(Channel):
         sender = person.get("username") or person.get("first_name", "")
         return Message(message["chat"]["id"], message["text"], sender, message.get("message_id"))
 
-    def file_in(self, chat, kind, sent):
+    def file_in(self, chat, kind, sent, number=None):
         file = sent[-1] if kind == "photo" else sent
-        name = self.file_name(kind, file)
+        name = self.file_name(kind, file, number)
         if file.get("file_size", 0) > TELEGRAM_MAX_DOWNLOAD_BYTES:
             self.send(
                 chat,
@@ -408,8 +448,8 @@ class TelegramChannel(Channel):
             return None
 
     @staticmethod
-    def file_name(kind, file):
-        named = file.get("file_name") or SENT_FILE_NAMES[kind]
+    def file_name(kind, file, number=None):
+        named = file.get("file_name") or numbered(SENT_FILE_NAMES[kind], number)
         if Path(named).suffix:
             return named
         return named + (mimetypes.guess_extension(file.get("mime_type") or "") or "")
@@ -770,6 +810,13 @@ class TelegramConnection(http.client.HTTPSConnection):
 
     def connect(self):
         self.sock = connect_by_address((self.host, self.port), self.context, self.timeout, self.family)
+
+
+def numbered(name, number):
+    if number is None:
+        return name
+    path = Path(name)
+    return f"{path.stem}-{number}{path.suffix}"
 
 
 def family_name(family):

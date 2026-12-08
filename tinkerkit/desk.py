@@ -203,13 +203,16 @@ Secret = namedtuple("Secret", "key question")
 
 
 class NoShelf:
-    def entered(self, words):
+    def sources(self, words):
+        return words
+
+    def entered(self, sources):
         return None
 
     def exists(self, number):
         return False
 
-    def answered(self, number, text):
+    def answered(self, numbers, text):
         return None
 
 
@@ -235,17 +238,25 @@ class NoInterview:
 
 
 class InsideReading(NamedTuple):
-    number: int
-    title: str
+    readings: tuple
+
+    def numbers(self):
+        return tuple(number for number, _ in self.readings)
+
+    def names(self):
+        return " · ".join(f"#{number} {title}" for number, title in self.readings)
 
     def answer(self, desk, channel, message):
         sent = channel.send(message.chat, self.answer_text(desk, channel, message))
-        channel.offer_leave(message.chat, sent, LEAVE_READING_BUTTON.format(number=self.number))
+        channel.offer_leave(message.chat, sent, self.leave_button())
+
+    def leave_button(self):
+        return LEAVE_READING_BUTTON.format(number=" #".join(map(str, self.numbers())))
 
     def answer_text(self, desk, channel, message):
         try:
             with desk.talk.pausing_jobs(), channel.waiting(message.chat, message.text):
-                return desk.shelf.answered(self.number, message.text) or "_(no answer)_"
+                return desk.shelf.answered(self.numbers(), message.text) or "_(no answer)_"
         except OllamaError as exc:
             return md(t"⚠️ **The model did not answer:** {first_words(exc)}")
 
@@ -253,19 +264,19 @@ class InsideReading(NamedTuple):
         pass
 
     def entered_line(self, chat):
-        return md(t"\n📕 **Inside #{self.number} {self.title}**: ask me about it · `/leave` leaves it")
+        return md(t"\n📕 **Inside {self.names()}**: ask me about it · `/leave` leaves it")
 
     def left_line(self):
-        return md(t"📕 **Left #{self.number} {self.title}**")
+        return md(t"📕 **Left {self.names()}**")
 
     def env(self):
-        return {"TINKER_INSIDE": str(self.number)}
+        return {"TINKER_INSIDE": " ".join(map(str, self.numbers()))}
 
     def gone(self, shelf):
-        return not shelf.exists(self.number)
+        return not all(map(shelf.exists, self.numbers()))
 
     def prompt(self):
-        return f"📕 #{self.number} {self.title} › "
+        return f"📕 {self.names()} › "
 
     def takes(self, text):
         return not text.startswith("/")
@@ -1632,17 +1643,18 @@ class Desk:
     def read(self, channel, chat, words):
         if words[1:2] in (["list"], ["show"]):
             return md(t"📚 **{' '.join(words)}**\n{self.tinker(words, env=self.inside_env(chat)):block}")
+        sources = self.shelf.sources(words[1:])
         reply = self.by_table(channel, chat, words)
-        return reply and reply + self.entered(channel, chat, words[1:])
+        return reply and reply + self.entered(channel, chat, sources)
 
     def inside_env(self, chat):
         return self.inside[chat].env() if chat in self.inside else {}
 
-    def entered(self, channel, chat, words):
-        reading = self.shelf.entered(words)
-        if not reading:
+    def entered(self, channel, chat, sources):
+        readings = self.shelf.entered(sources)
+        if not readings:
             return ""
-        return self.entered_mode(channel, chat, InsideReading(*reading))
+        return self.entered_mode(channel, chat, InsideReading(tuple(readings)))
 
     def open_interview(self):
         self.interviewed(self.consoles[0], ConsoleChannel.CHAT)
