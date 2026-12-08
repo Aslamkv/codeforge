@@ -334,7 +334,11 @@ tinker channel start
 Only your paired chat is listened to. Each of the bot host's addresses gets a second to connect and one for
 TLS, so a broken IPv6 route falls to IPv4 at once; the family that answers is tried first after that. The
 terminal's banner names each chat (`chats Telegram`), and each change of its state prints a dimmed
-`Telegram · STATE` line (`connected (IPv4)` or `unreachable: REASON`). Manage your channels (removing one
+`Telegram · STATE` line (`connected (IPv4)` or `unreachable: REASON`).
+
+In a group, Tinker answers only messages addressed to it: starting with `t ` (`t status`) or `@handle`, a
+command like `/status@handle`, or a reply to one of its messages; pairing a group needs `t hi` too. A bot that
+is not the group's admin sees `t ` messages only with privacy mode off (BotFather's `/setprivacy`). Manage your channels (removing one
 asks first; `--yes` skips that):
 
 ```sh
@@ -790,7 +794,8 @@ It never writes outside the project folder, but the code it writes can do anythi
   `/confirm`, except a read-only line shaped like one that worked before. Nothing runs as root (`sudo` isn't
   supported yet). A line that can't be undone (`rm`, `dd`, `git reset --hard` and the like) is marked ⚠️.
   What a run touches is copied first, and `/undo` inside puts it back, last run first, after its own `/confirm`.
-- 💬 A paired chat can run commands on your computer. Pair only your own private chat, never a group.
+- 💬 A paired chat can run commands on your computer. Anyone in a paired group who addresses Tinker
+  can run them, so pair only your own private chat or a group you fully trust.
   Keep the bot token secret.
 
 ## Specification 📜

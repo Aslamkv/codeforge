@@ -1552,6 +1552,11 @@ The chat plugin: Telegram, and `tinker channel`.
   the banner each chat opens with name the chats only (`chats Telegram`). When a chat's state changes after
   the banner, the terminal prints `Telegram · STATE` as a line of its own, dimmed; the banner is not drawn
   again for it.
+- **CHN-12** `receive` takes every message of a private chat. In a group chat it takes only a message addressed
+  to Tinker, with the address taken off: one starting with `t` and a space (`t status`), one starting with the
+  bot's `@handle`, a command naming the bot (`/status@handle`, taken as `/status`), or a reply to one of the
+  bot's messages. A file sent there is taken only when its caption is addressed so; every other message is
+  ignored, even when Tinker is an admin of the group.
 
 ## knowledge.library (KNW)
 

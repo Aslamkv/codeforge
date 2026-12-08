@@ -48,6 +48,8 @@ TELEGRAM_MAX_PLACEHOLDER_CHARS = 64
 TELEGRAM_CALLBACK_DATA_BYTES = 64
 TELEGRAM_MAX_DOWNLOAD_BYTES = 20_000_000
 SENT_FILE_DOWNLOAD_TIMEOUT = 120
+GROUP_CHAT_TYPES = frozenset({"group", "supergroup"})
+GROUP_ADDRESSES = (r"t\s+(.+)", r"@{handle}\b\s*(.*)", r"(/\w+)@{handle}\b(.*)")
 SENT_FILE_NAMES = frozendict(document="book", photo="photo.jpg", voice="voice.ogg", audio="audio")
 FORM = "application/x-www-form-urlencoded"
 CONNECT_SECONDS = 1
@@ -299,9 +301,15 @@ class TelegramChannel(Channel):
         self.last_words_by_chat = {}
         self.fresh_offered = set()
         self.state = "connecting…"
+        self.identity = None
 
     def handle(self):
-        return "@" + self.call("getMe")["username"]
+        return "@" + self.me()["username"]
+
+    def me(self):
+        if self.identity is None:
+            self.identity = self.call("getMe")
+        return self.identity
 
     def receive(self, timeout):
         try:
@@ -314,7 +322,7 @@ class TelegramChannel(Channel):
             if update.get("callback_query"):
                 messages.extend(self.tapped(update["callback_query"]))
             message = update.get("message") or {}
-            for words in self.words_in(message):
+            for words in self.words_in(self.addressed(message)):
                 messages.append(self.message_of(dict(message, text=words)))
                 self.last_words_by_chat[str(message["chat"]["id"])] = (words, time.monotonic())
             if message.get("message_id"):
@@ -344,6 +352,25 @@ class TelegramChannel(Channel):
     def nothing_while_the_network_is_gone(timeout):
         time.sleep(min(timeout, 10))
         return []
+
+    def addressed(self, message):
+        if (message.get("chat") or {}).get("type") not in GROUP_CHAT_TYPES:
+            return message
+        field = "text" if message.get("text") else "caption"
+        said = self.without_address(message.get(field) or "", message)
+        return dict(message, **{field: said}) if said else {}
+
+    def without_address(self, said, message):
+        try:
+            me = self.me()
+        except OSError, ChannelError:
+            return ""
+        handle = re.escape(me.get("username") or "\0")
+        for address in GROUP_ADDRESSES:
+            if found := re.fullmatch(address.format(handle=handle), said, re.IGNORECASE | re.DOTALL):
+                return "".join(found.groups()).strip()
+        replied = (message.get("reply_to_message") or {}).get("from") or {}
+        return said if me.get("id") is not None and replied.get("id") == me["id"] else ""
 
     def words_in(self, message):
         kind = self.file_kind(message)

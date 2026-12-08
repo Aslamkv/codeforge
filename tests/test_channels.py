@@ -393,6 +393,59 @@ def test_receive(monkeypatch):
     assert telegram(BotAPI(getUpdates=[OSError("down"), OSError("down")])).receive(1) == []
 
 
+def group_message(number, text=None, **fields):
+    message = {"message_id": number, "chat": {"id": 42, "type": "supergroup"}, "from": {"username": "me"}}
+    return {"update_id": number, "message": message | ({"text": text} if text else {}) | fields}
+
+
+@pytest.mark.spec("CHN-12")
+def test_a_group_chat_gives_only_the_messages_addressed_to_tinker():
+    updates = [
+        group_message(1, "hello all"),
+        group_message(2, "t status"),
+        group_message(3, "T  what is new"),
+        group_message(4, "@tinkerbot list files"),
+        group_message(5, "/status@tinkerbot"),
+        group_message(6, "/status@otherbot"),
+        group_message(7, "/status"),
+        group_message(8, "yes", reply_to_message={"message_id": 1, "from": {"id": 99}}),
+        group_message(9, "no", reply_to_message={"message_id": 2, "from": {"id": 7}}),
+        group_message(10, "tea time"),
+        group_message(11, "t"),
+    ]
+    api = BotAPI(getUpdates=[updates], getMe={"id": 99, "username": "tinkerbot"})
+    channel = telegram(api)
+    assert [message.text for message in channel.receive(1)] == [
+        "status",
+        "what is new",
+        "list files",
+        "/status",
+        "yes",
+    ]
+    assert channel.offset == 12
+
+
+@pytest.mark.spec("CHN-12")
+def test_a_private_chat_gives_every_message():
+    updates = [
+        {"update_id": 1, "message": {"message_id": 1, "text": "hello", "chat": {"id": 42, "type": "private"}}}
+    ]
+    assert [message.text for message in telegram(BotAPI(getUpdates=[updates])).receive(1)] == ["hello"]
+
+
+@pytest.mark.spec("CHN-12")
+def test_a_file_sent_to_a_group_is_taken_only_with_an_addressed_caption(monkeypatch):
+    monkeypatch.setattr(TelegramChannel, "downloaded", lambda self, file_id, name: f"/tmp/{name}")
+    document = {"file_id": "F", "file_name": "notes.txt"}
+    updates = [
+        group_message(1, document=document),
+        group_message(2, document=document, caption="look"),
+        group_message(3, document=document, caption="t summarise it"),
+    ]
+    api = BotAPI(getUpdates=[updates], getMe={"id": 99, "username": "tinkerbot"})
+    assert [message.text for message in telegram(api).receive(1)] == ["/read /tmp/notes.txt", "summarise it"]
+
+
 @pytest.mark.spec("CNV-24")
 def test_a_fresh_answer_button_tap_arrives_as_fresh():
     tapped = {"id": "q1", "from": {"username": "me"}, "message": {"message_id": 7, "chat": {"id": 42}}}
