@@ -13,7 +13,7 @@ from tinkerkit.build.project import TrackedWork
 from tinkerkit.model.models import LoadedModel, Models
 from tinkerkit.prompts import Prompts
 from tinkerkit.settings import Home
-from tinkerkit.skills import Probe, Skill, SkillDraft, SkillLearner, SkillRun, Skills
+from tinkerkit.skills import Probe, Skill, SkillDraft, SkillDrafting, SkillLearner, SkillRun, Skills
 from tinkerkit.workspace import TaughtCommands
 
 
@@ -211,7 +211,7 @@ def drafting(monkeypatch, *replies):
 @pytest.mark.spec("SKL-2")
 def test_drafted_turns_the_reply_into_a_candidate_skill(monkeypatch):
     drafting(monkeypatch, draft_reply())
-    skill = SkillLearner.drafted(made_probe(), "make a thumbnail")
+    skill = SkillDrafting(made_probe(), "make a thumbnail").drafted()
     assert skill.name == "thumbs"
     assert skill.template == "thumbs {source} -resize {size} {target}"
     assert [slot["name"] for slot in skill.slots] == ["source", "size", "target"]
@@ -226,7 +226,7 @@ def test_drafted_turns_the_reply_into_a_candidate_skill(monkeypatch):
 def drafted_template(monkeypatch, template, slot_names):
     slots = [{"name": name, "sample": "x"} for name in slot_names]
     drafting(monkeypatch, draft_reply(template=template, slots=slots))
-    return SkillLearner.drafted(made_probe(), "make a thumbnail").template
+    return SkillDrafting(made_probe(), "make a thumbnail").drafted().template
 
 
 @pytest.mark.spec("SKL-2")
@@ -258,7 +258,7 @@ def test_drafted_does_not_read_a_longer_dollar_word_as_a_slot(monkeypatch):
 @pytest.mark.spec("SKL-2")
 def test_drafted_asks_once_with_the_skill_prompt_the_probe_and_purpose(monkeypatch):
     asked = drafting(monkeypatch, draft_reply())
-    SkillLearner.drafted(made_probe(), "make a thumbnail")
+    SkillDrafting(made_probe(), "make a thumbnail").drafted()
     assert len(asked) == 1
     system, user = asked[0]
     assert system == {"role": "system", "content": Prompts.SKILL_SYSTEM}
@@ -269,7 +269,7 @@ def test_drafted_asks_once_with_the_skill_prompt_the_probe_and_purpose(monkeypat
 @pytest.mark.spec("SKL-2")
 def test_drafted_sends_no_purpose_line_without_a_purpose(monkeypatch):
     asked = drafting(monkeypatch, draft_reply())
-    SkillLearner.drafted(made_probe(), "")
+    SkillDrafting(made_probe(), "").drafted()
     assert "Purpose:" not in asked[0][1]["content"]
 
 
@@ -283,7 +283,7 @@ def test_the_skill_prompt_gives_a_written_file_a_fixed_name_not_a_slot():
 @pytest.mark.spec("SKL-2")
 def test_drafted_cuts_long_help(monkeypatch):
     asked = drafting(monkeypatch, draft_reply())
-    SkillLearner.drafted(made_probe("h" * (skills.SKILL_HELP_CHARS * 2)), "make a thumbnail")
+    SkillDrafting(made_probe("h" * (skills.SKILL_HELP_CHARS * 2)), "make a thumbnail").drafted()
     content = asked[0][1]["content"]
     assert "h" * skills.SKILL_HELP_CHARS in content
     assert "h" * (skills.SKILL_HELP_CHARS + 1) not in content
@@ -309,7 +309,7 @@ def test_drafted_cuts_long_help(monkeypatch):
 def test_drafted_fails_on_a_bad_reply(monkeypatch, changes, says):
     asked = drafting(monkeypatch, draft_reply(**changes))
     with pytest.raises(SystemExit, match=says):
-        SkillLearner.drafted(made_probe(), "make a thumbnail")
+        SkillDrafting(made_probe(), "make a thumbnail").drafted()
     assert len(asked) == 2
 
 
@@ -317,7 +317,7 @@ def test_drafted_fails_on_a_bad_reply(monkeypatch, changes, says):
 def test_drafted_asks_once_more_with_its_reply_and_why_it_failed(monkeypatch):
     bad = draft_reply(output="image")
     asked = drafting(monkeypatch, bad, draft_reply())
-    skill = SkillLearner.drafted(made_probe(), "make a thumbnail")
+    skill = SkillDrafting(made_probe(), "make a thumbnail").drafted()
     assert skill.output == "files"
     assert len(asked) == 2
     system, user, reply, redraft = asked[1]
@@ -332,14 +332,14 @@ def test_drafted_asks_once_more_with_its_reply_and_why_it_failed(monkeypatch):
 def test_drafted_fails_on_a_reply_that_is_not_json(monkeypatch):
     quick_model_replying(monkeypatch, lambda messages: "no idea")
     with pytest.raises(SystemExit):
-        SkillLearner.drafted(made_probe(), "make a thumbnail")
+        SkillDrafting(made_probe(), "make a thumbnail").drafted()
 
 
 @pytest.mark.spec("SKL-2")
 def test_drafted_fails_with_no_model(monkeypatch):
     monkeypatch.setattr(Models, "quick", staticmethod(lambda: None))
     with pytest.raises(SystemExit, match="model"):
-        SkillLearner.drafted(made_probe(), "make a thumbnail")
+        SkillDrafting(made_probe(), "make a thumbnail").drafted()
 
 
 @pytest.mark.spec("SKL-3")
@@ -491,21 +491,34 @@ def test_definition_of_a_command_that_is_not_a_function_is_empty(zsh_with_functi
     assert SkillRun(made_skill(command=command)).definition() == ""
 
 
-def learning_world(monkeypatch, skill, loaded=("qwen3", "nomic")):
+def learning_world(monkeypatch, skill, loaded=("qwen3", "nomic"), redraft=None):
     seen = []
     monkeypatch.setattr(
         SkillLearner, "probe", staticmethod(lambda name: seen.append(("probe", name)) or name)
     )
     monkeypatch.setattr(
         SkillLearner,
-        "drafted",
-        staticmethod(lambda probe, purpose: seen.append(("drafted", purpose)) or skill),
+        "drafting",
+        staticmethod(lambda probe, purpose: FakeDrafting(seen, purpose, skill, redraft or skill)),
     )
     monkeypatch.setattr(
         skills.Ollama, "loaded_models", staticmethod(lambda: [LoadedModel(name, 1) for name in loaded])
     )
     monkeypatch.setattr(skills.Ollama, "unload", staticmethod(lambda name: seen.append(("unload", name))))
     return seen
+
+
+class FakeDrafting:
+    def __init__(self, seen, purpose, skill, redraft):
+        self.seen, self.purpose, self.skill, self.redraft = seen, purpose, skill, redraft
+
+    def drafted(self):
+        self.seen.append(("drafted", self.purpose))
+        return self.skill
+
+    def redrafted(self, failure):
+        self.seen.append(("redrafted", failure))
+        return self.redraft
 
 
 @pytest.mark.spec("SKL-5")
@@ -558,11 +571,49 @@ def test_learned_saves_a_slot_naming_a_file_the_trial_wrote_as_that_fixed_name(p
 
 
 @pytest.mark.spec("SKL-5")
-def test_learned_trial_that_fails_saves_nothing_and_gives_what_it_printed(plain_shell, monkeypatch):
-    learning_world(monkeypatch, made_skill("broken", template="echo broke; exit 2", output="text", slots=[]))
+def test_learned_trial_that_fails_twice_saves_nothing_and_gives_what_the_second_printed(
+    plain_shell, monkeypatch
+):
+    learning_world(
+        monkeypatch,
+        made_skill("broken", template="echo broke; exit 2", output="text", slots=[]),
+        redraft=made_skill("broken", template="echo still broke; exit 2", output="text", slots=[]),
+    )
     result = SkillLearner.learned("broken", "")
-    assert (result.ok, result.text) == (False, "broke\n")
+    assert (result.ok, result.text) == (False, "still broke\n")
     assert Skills.get("broken") is None
+
+
+@pytest.mark.spec("SKL-5")
+def test_learned_trial_that_fails_redrafts_with_what_it_printed_and_saves_the_redraft_that_works(
+    plain_shell, monkeypatch
+):
+    seen = learning_world(
+        monkeypatch,
+        made_skill(
+            "draw",
+            template="echo no such image: {image}; exit 1",
+            output="text",
+            slots=[{"name": "image", "sample": "reference.jpg"}],
+        ),
+        redraft=made_skill("draw", template="echo drawn", output="text", slots=[]),
+    )
+    result = SkillLearner.learned("draw", "draw")
+    assert ("redrafted", "its trial failed, printing: no such image: reference.jpg") in seen
+    assert seen[-2:] == [("unload", "qwen3"), ("unload", "nomic")]
+    assert (result.ok, result.text) == (True, "drawn\n")
+    assert Skills.get("draw").template == "echo drawn"
+
+
+@pytest.mark.spec("SKL-5")
+def test_learned_tells_the_model_only_the_end_of_a_long_trial_output(plain_shell, monkeypatch):
+    printed = "x" * skills.SKILL_TRIAL_OUTPUT_CHARS
+    seen = learning_world(
+        monkeypatch, made_skill("loud", template=f"echo head{printed}; exit 1", output="text", slots=[])
+    )
+    SkillLearner.learned("loud", "")
+    failure = next(said for step, said in seen if step == "redrafted")
+    assert failure == f"its trial failed, printing: {printed}"
 
 
 @pytest.mark.spec("SKL-2")
@@ -651,7 +702,7 @@ def test_learner_run_gives_its_end_naming_the_files_the_trial_wrote(plain_shell,
 
 
 @pytest.mark.spec("SKL-5", "PRJ-15")
-def test_learner_run_whose_trial_fails_gives_a_blocked_end(plain_shell, monkeypatch):
+def test_learner_run_whose_trials_fail_gives_a_blocked_end(plain_shell, monkeypatch):
     learning_world(monkeypatch, made_skill("broken", template="echo broke; exit 2", output="text", slots=[]))
     ended = SkillLearner.run("broken", "")
     assert (ended["status"], ended["headline"], ended["details"]) == (

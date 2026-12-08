@@ -25,6 +25,7 @@ SKILL_MEMORY_SAMPLE_SECONDS = 0.5
 SKILL_HELP_CHARS = 4000
 SKILL_PATH_BYTES = 4096
 SKILL_DRAFT_TOKENS = 800
+SKILL_TRIAL_OUTPUT_CHARS = 2000
 SKILL_OUTPUTS = ("files", "text")
 SKILL_UNREADABLE = "The model's reply for the skill could not be read"
 SLOT_RE = re.compile(r"\{(\w+)\}")
@@ -221,7 +222,19 @@ class SkillLearner:
 
     @staticmethod
     def learned(name, purpose):
-        skill = SkillLearner.drafted(SkillLearner.probe(name), purpose)
+        drafting = SkillLearner.drafting(SkillLearner.probe(name), purpose)
+        result = SkillLearner.trialled(drafting.drafted())
+        if result.ok:
+            return result
+        tail = result.text.rstrip()[-SKILL_TRIAL_OUTPUT_CHARS:]
+        return SkillLearner.trialled(drafting.redrafted(f"its trial failed, printing: {tail}"))
+
+    @staticmethod
+    def drafting(probe, purpose):
+        return SkillDrafting(probe, purpose)
+
+    @staticmethod
+    def trialled(skill):
         skill.trash_instead_of_rm()
         SkillLearner.check_trial(SkillRun(skill).command(skill.samples()))
         unloaded(Ollama.loaded_models() or [])
@@ -239,53 +252,6 @@ class SkillLearner:
             refusal = LineRisk.of(line, folder).refusal
         if refusal:
             raise SystemExit(f"The skill's trial would run {line}, which {refusal}, so it was not tried")
-
-    @staticmethod
-    def drafted(probe, purpose):
-        messages = SkillLearner.opening(probe, purpose)
-        reply = SkillLearner.asked(messages)
-        draft = SkillDraft(SkillLearner.read(reply))
-        try:
-            return draft.skill(probe.name, purpose)
-        except SystemExit as failure:
-            return SkillLearner.redrafted(messages, reply, failure).skill(probe.name, purpose)
-
-    @staticmethod
-    def opening(probe, purpose):
-        return [
-            {"role": "system", "content": Prompts.SKILL_SYSTEM},
-            {"role": "user", "content": SkillLearner.described(probe, purpose)},
-        ]
-
-    @staticmethod
-    def redrafted(messages, reply, failure):
-        again = [
-            *messages,
-            {"role": "assistant", "content": reply},
-            {"role": "user", "content": Prompts.SKILL_REDRAFT.format(failure=failure)},
-        ]
-        return SkillDraft(SkillLearner.read(SkillLearner.asked(again)))
-
-    @staticmethod
-    def asked(messages):
-        if not Models.quick():
-            raise SystemExit("No model is set up, so the skill cannot be learned")
-        try:
-            return Models.quick_reply(messages, SKILL_DRAFT_TOKENS)
-        except OllamaError:
-            raise SystemExit(SKILL_UNREADABLE) from None
-
-    @staticmethod
-    def read(reply):
-        try:
-            return Reply(reply).json()
-        except ValueError:
-            raise SystemExit(SKILL_UNREADABLE) from None
-
-    @staticmethod
-    def described(probe, purpose):
-        purpose_line = f"\nPurpose: {purpose}" if purpose else ""
-        return f"{SkillLearner.found(probe)}{purpose_line}"
 
     @staticmethod
     def found(probe):
@@ -375,6 +341,54 @@ class SkillLearner:
         if proc.returncode != 0:
             return ""
         return (proc.stdout or proc.stderr).strip()
+
+
+class SkillDrafting:
+    def __init__(self, probe, purpose):
+        self.probe = probe
+        self.purpose = purpose
+        self.messages = [
+            {"role": "system", "content": Prompts.SKILL_SYSTEM},
+            {"role": "user", "content": self.described()},
+        ]
+        self.reply = ""
+
+    def drafted(self):
+        draft = SkillDraft(self.read(self.asked()))
+        try:
+            return self.skill(draft)
+        except SystemExit as failure:
+            return self.redrafted(failure)
+
+    def redrafted(self, failure):
+        self.messages += [
+            {"role": "assistant", "content": self.reply},
+            {"role": "user", "content": Prompts.SKILL_REDRAFT.format(failure=failure)},
+        ]
+        return self.skill(SkillDraft(self.read(self.asked())))
+
+    def skill(self, draft):
+        return draft.skill(self.probe.name, self.purpose)
+
+    def asked(self):
+        if not Models.quick():
+            raise SystemExit("No model is set up, so the skill cannot be learned")
+        try:
+            self.reply = Models.quick_reply(list(self.messages), SKILL_DRAFT_TOKENS)
+        except OllamaError:
+            raise SystemExit(SKILL_UNREADABLE) from None
+        return self.reply
+
+    @staticmethod
+    def read(reply):
+        try:
+            return Reply(reply).json()
+        except ValueError:
+            raise SystemExit(SKILL_UNREADABLE) from None
+
+    def described(self):
+        purpose_line = f"\nPurpose: {self.purpose}" if self.purpose else ""
+        return f"{SkillLearner.found(self.probe)}{purpose_line}"
 
 
 class SkillDraft:

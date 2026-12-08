@@ -1166,6 +1166,8 @@ A command of the person's, learned once as a skill, runs from a chat in words an
 - **SKL-5** A learn ends with one trial run with the slots' sample values, after the model in use is unloaded.
   A slot whose sample value is the name of a file the trial wrote is a file the line writes: the template takes
   that name in its place, fixed, and the slot is dropped (**SKL-2**).
+  A trial that fails is told to the model once, with what the run printed (its last `SKILL_TRIAL_OUTPUT_CHARS`),
+  in the same conversation, and the skill it drafts again gets one trial of its own, which decides the learn.
   A trial that works saves the skill `proven` with its peak memory and shows its output; one that fails saves
   nothing and shows what the run printed. Learning a name again replaces its skill.
 - **SKL-6** `skill NAME WORDS` (a job) fills the slots from the words in order, one word each, the last slot
