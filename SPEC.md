@@ -1482,7 +1482,8 @@ The terminal and the chats are one conversation: the same commands, the same ans
   the job leaves the queue its message shows its last lines and how it ended, and the chat leaves the job; a job
   whose record is gone meanwhile shows `#N gone Title`. A job not in the queue is not entered: its view is shown once. The terminal's prompt is `⚙️ #N Title ›` while
   inside; on a channel with buttons the job's message gets a "⚙️ Leave #N" button whose tap sends `/leave`. A chat is inside a reading once it keeps one (`read FILE|URL`, a file dropped or sent, **CNV-26**,
-  **CHN-9**) or the person sends `read #N`; a reading kept with no chapters is not entered. A `read` of several
+  **CHN-9**) or the person sends `read #N`; a file already on the reading list (the same contents under another
+  name) enters the reading kept from it. A reading kept with no chapters is not entered. A `read` of several
   sources (an album) enters every one kept with chapters at once, and the chat is inside them together until it
   leaves or one is deleted. Entering says so in
   one line with how to leave. Inside, a plain message is answered in one model call from those readings' passages

@@ -276,11 +276,11 @@ def test_a_reading_with_chapters_is_entered_by_its_number_or_the_source_just_kep
     source = craft(tmp_path)
     kept(source)
     title = Readings.get(1)["title"]
-    assert Shelf().entered(["#1"]) == [(1, title)]
-    assert Shelf().entered([source]) == [(1, title)]
-    assert Shelf().entered(["#1", "learn"]) == []
-    assert Shelf().entered(["#2"]) == []
-    assert Shelf().entered([str(tmp_path / "other.md")]) == []
+    assert Shelf().entered(Shelf.sources(["#1"])) == [(1, title)]
+    assert Shelf().entered(Shelf.sources([source])) == [(1, title)]
+    assert Shelf().entered(Shelf.sources(["#1", "learn"])) == []
+    assert Shelf().entered(Shelf.sources(["#2"])) == []
+    assert Shelf().entered(Shelf.sources([str(tmp_path / "other.md")])) == []
     assert Shelf().exists(1) and not Shelf().exists(2)
 
 
@@ -300,7 +300,20 @@ def test_several_sources_are_each_kept_and_every_one_with_chapters_is_entered(
     Shelf().handle(["read", first, second, binary], AskedVoice(False))
     assert kept_sources == [first, second, binary]
     titles = {number: Readings.get(number)["title"] for number in (1, 2)}
-    assert Shelf().entered([first, second, binary]) == [(1, titles[1]), (2, titles[2])]
+    assert Shelf().entered(Shelf.sources([first, second, binary])) == [(1, titles[1]), (2, titles[2])]
+
+
+@pytest.mark.spec("CNV-25")
+def test_an_album_photo_already_kept_under_another_name_enters_its_reading(tmp_path, home_store):
+    kept(craft(tmp_path))
+    again = str(settings.Home.reading_file("photo-76.md"))
+    Path(again).write_text(MARKDOWN)
+    new = second_edition(tmp_path)
+    album = Shelf.sources([again, new])
+    Shelf().handle(["read", again, new], AskedVoice(False))
+    assert not Path(again).exists()
+    titles = {number: Readings.get(number)["title"] for number in (1, 2)}
+    assert Shelf().entered(album) == [(1, titles[1]), (2, titles[2])]
 
 
 @pytest.mark.spec("RDG-14")
@@ -323,8 +336,8 @@ def test_words_that_are_not_all_files_or_urls_are_one_source(tmp_path, home_stor
 def test_a_reading_kept_with_no_chapters_is_not_entered(tmp_path, home_store, capsys):
     path = written(tmp_path, "x.bin", b"\x00\x01binary")
     kept(path)
-    assert Shelf().entered(["#1"]) == []
-    assert Shelf().entered([path]) == []
+    assert Shelf().entered(Shelf.sources(["#1"])) == []
+    assert Shelf().entered(Shelf.sources([path])) == []
 
 
 @pytest.mark.spec("RDG-8")

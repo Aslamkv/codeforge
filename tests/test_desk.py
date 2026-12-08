@@ -4737,7 +4737,13 @@ def test_an_album_whose_downloaded_copies_are_removed_on_keeping_still_enters_ev
     for photo in photos:
         photo.write_bytes(b"jpg")
     kept = {
-        number: {"number": number, "title": f"Photo {number}", "source": str(photo), "chapters": [{}]}
+        number: {
+            "number": number,
+            "title": f"Photo {number}",
+            "source": str(photo),
+            "fingerprint": "",
+            "chapters": [{}],
+        }
         for number, photo in enumerate(photos, 1)
     }
     monkeypatch.setattr("tinkerkit.shelf.Readings", types.SimpleNamespace(all=lambda: kept, get=kept.get))

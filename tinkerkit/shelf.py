@@ -54,11 +54,16 @@ IndexTerm = namedtuple("IndexTerm", "term references")
 Kept = namedtuple("Kept", "kind name size fingerprint")
 
 
+class Source(namedtuple("Source", "text fingerprint")):
+    def names(self, entry):
+        return entry["source"] == self.text or entry["fingerprint"] == self.fingerprint
+
+
 def kept(source, beyond=False):
     say.step(f"Storing {first_line(source, 80)}…", "📥")
     name = source_name(source)
     data = source_bytes(source, beyond)
-    key = hashlib.sha1(data).hexdigest()[:16]
+    key = fingerprint(data)
     known = Readings.with_fingerprint(key)
     if known is not None:
         entry = Readings.get(known)
@@ -460,14 +465,14 @@ class Shelf(Subsystem):
 
     @staticmethod
     def sources(words):
-        return sources(words)
+        return [Source(source, file_fingerprint(source)) for source in sources(words)]
 
     def entered(self, sources):
         return [(entry["number"], entry["title"]) for entry in self.kept(sources) if entry["chapters"]]
 
     @staticmethod
     def kept(sources):
-        number = job_number(sources[0]) if len(sources) == 1 else None
+        number = job_number(sources[0].text) if len(sources) == 1 else None
         if number:
             entry = Readings.get(number)
             return [entry] if entry else []
@@ -491,7 +496,16 @@ def is_source(word):
 
 
 def reading_of(source):
-    return next((entry for entry in Readings.all().values() if entry["source"] == source), None)
+    return next((entry for entry in Readings.all().values() if source.names(entry)), None)
+
+
+def file_fingerprint(source):
+    path = Path(source).expanduser()
+    return fingerprint(path.read_bytes()) if path.is_file() else None
+
+
+def fingerprint(data):
+    return hashlib.sha1(data).hexdigest()[:16]
 
 
 def inside_numbers():
