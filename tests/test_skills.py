@@ -314,10 +314,52 @@ def test_drafted_sends_no_purpose_line_without_a_purpose(monkeypatch):
 
 @pytest.mark.spec("SKL-2")
 def test_drafted_shows_each_file_at_hand_after_the_purpose(monkeypatch):
-    asked = drafting(monkeypatch, draft_reply())
+    asked = drafting(monkeypatch, two_files_reply("a.png", "b c.png"))
     SkillDrafting(made_probe(), "make a thumbnail", ["a.png", "b c.png"]).drafted()
     content = asked[0][1]["content"]
     assert "Purpose: make a thumbnail\nFile at hand: a.png\nFile at hand: b c.png" in content
+
+
+def two_files_reply(first, second):
+    return draft_reply(
+        template="thumbs {first} {second} joined.png",
+        slots=[{"name": "first", "sample": first}, {"name": "second", "sample": second}],
+    )
+
+
+@pytest.mark.spec("SKL-2")
+def test_drafted_keeps_a_draft_whose_slots_take_each_file_at_hand(monkeypatch):
+    asked = drafting(monkeypatch, two_files_reply(" a.png ", "b.png"))
+    skill = SkillDrafting(made_probe(), "join", ["a.png", "b.png"]).drafted()
+    assert skill.forms[0].template == "thumbs {first} {second} joined.png"
+    assert len(asked) == 1
+
+
+@pytest.mark.spec("SKL-2")
+def test_drafted_asks_again_when_a_file_at_hand_is_not_a_slot_sample(monkeypatch):
+    asked = drafting(monkeypatch, two_files_reply("a.png", "a.png b.png"), two_files_reply("a.png", "b.png"))
+    skill = SkillDrafting(made_probe(), "join", ["a.png", "b.png"]).drafted()
+    assert skill.forms[0].template == "thumbs {first} {second} joined.png"
+    assert len(asked) == 2
+    assert "The file at hand b.png is not the sample of a slot of its own" in asked[1][-1]["content"]
+
+
+@pytest.mark.spec("SKL-2")
+def test_drafted_fails_when_the_redraft_leaves_a_file_at_hand_out_too(monkeypatch):
+    asked = drafting(monkeypatch, draft_reply())
+    with pytest.raises(SystemExit, match="^The file at hand c.png is not the sample of a slot of its own$"):
+        SkillDrafting(made_probe(), "join", ["a.png", "c.png"]).drafted()
+    assert len(asked) == 2
+
+
+@pytest.mark.spec("SKL-2")
+def test_the_skill_prompt_makes_each_file_at_hand_a_slot_in_usage_order():
+    assert (
+        "each of those files is a slot of its own whose sample is that file's path, and the slots stand in "
+        "the order the help's usage takes them." in Prompts.SKILL_SYSTEM
+    )
+    assert '{"name": "second", "sample": "/tmp/b.pdf"}' in Prompts.SKILL_SYSTEM
+    assert Prompts.SKILL_SYSTEM.endswith('"output": "files"}.')
 
 
 @pytest.mark.spec("SKL-2")

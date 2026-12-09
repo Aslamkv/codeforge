@@ -469,7 +469,14 @@ class SkillDrafting:
             raise SystemExit(
                 f"The template {template} repeats a stored form; build a new form for the purpose"
             )
+        self.check_files_at_hand(skill.forms[0].slots)
         return skill
+
+    def check_files_at_hand(self, slots):
+        samples = {slot["sample"].strip() for slot in slots}
+        for path in self.files:
+            if str(path) not in samples:
+                raise SystemExit(f"The file at hand {path} is not the sample of a slot of its own")
 
     def stored_templates(self):
         stored = self.stored_skill()

@@ -1143,12 +1143,14 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   each run has a folder of its own (**SKL-4**). A slot the template writes as `$name`, `${name}`, `"$name"`,
   `"{name}"` or `'{name}'`, where name is one of the reply's slots, is read as `{name}`; other `$` words, such as `$HOME`, stay as
   written. A reply that fails these checks (no template, a slot the template does not hold, a template slot with
-  no slot, a slot with no name or no sample value, an output neither `files` nor `text`, a template that is one of the skill's stored forms' templates) is asked for once more in the same
+  no slot, a slot with no name or no sample value, an output neither `files` nor `text`, a template that is one of the skill's stored forms' templates, a file at hand that is not the whole sample of a slot of its own: `The file at hand PATH is not the sample of a slot of its own`) is asked for once more in the same
   conversation: the model is given its reply and why it failed (`SKILL_REDRAFT`). A second such reply fails the
   learn, saying why. `SKILL_SYSTEM` asks for `trash` over `rm`, and says the trial runs in an empty folder of its
   own: no sample value names a file that must already be there but a file at hand, which may be one, and the template leaves out the optional
   arguments the purpose does not need, a mode or option with a default among them, and holds no empty argument
-  (`""`). Before the trial (**SKL-5**) the template, its sample
+  (`""`). It also says that files at hand the purpose uses together are each a slot of its own whose sample is
+  that file's path, in the order the help's usage takes them, and shows one worked reply for another command
+  that joins two files at hand under a title. Before the trial (**SKL-5**) the template, its sample
   values put in, is checked as a proposed line is (**INS-3**): each `rm` becomes `trash` on the same paths, its flags
   dropped, so that someone checks later whether those files are worth deleting; a root line, or one still
   irreversible, fails the learn before the trial, saying what the line would do and why. No trial runs anything

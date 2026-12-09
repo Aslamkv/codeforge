@@ -531,6 +531,13 @@ class Prompts:
         "repeat a form. "
         "Reply with JSON only: "
         '{"template": "...", "slots": [{"name": "...", "sample": "..."}], "output": "files" or "text"}.'
+        " When the purpose uses several files at hand together, each of those files is a slot of its own "
+        "whose sample is that file's path, and the slots stand in the order the help's usage takes them."
+        " For example, for a command `pdfjoin` whose help reads `Usage: pdfjoin [--out FILE] INPUT... TITLE`, "
+        "the purpose `join the reports under one title` and the files at hand /tmp/a.pdf and /tmp/b.pdf, a "
+        'fitting reply is {"template": "pdfjoin --out joined.pdf {first} {second} {title}", "slots": '
+        '[{"name": "first", "sample": "/tmp/a.pdf"}, {"name": "second", "sample": "/tmp/b.pdf"}, '
+        '{"name": "title", "sample": "Quarterly reports"}], "output": "files"}.'
     )
     SKILL_REDRAFT = "That draft cannot be used: {failure}. Reply with the whole draft again, fixed, in the same JSON form."
     SAME_CASES = (
