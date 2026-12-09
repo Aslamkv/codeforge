@@ -567,6 +567,24 @@ def test_a_new_front_pushes_back_a_head_that_never_started_without_a_signal(home
     assert Queue.ordered() == [2, 1]
 
 
+@pytest.mark.spec("JOB-8", "SKL-6")
+def test_a_new_front_goes_second_behind_a_live_head_that_holds_the_memory(home_store, told):
+    put_job(home_store, 1, state="running", holds="flux", pid=os.getpid(), pid_began=began_at(os.getpid()))
+    put_job(home_store, 2)
+    add_back(1)
+    Queue.add_front(2)
+    assert Queue.ordered() == [1, 2] and told == []
+
+
+@pytest.mark.spec("JOB-8", "SKL-6")
+def test_a_new_front_pushes_back_a_dead_head_that_held_the_memory(home_store, told):
+    put_job(home_store, 1, holds="flux")
+    put_job(home_store, 2)
+    add_back(1)
+    Queue.add_front(2)
+    assert Queue.ordered() == [2, 1] and told == [1]
+
+
 @pytest.mark.spec("JOB-8")
 def test_the_queue_keeps_job_numbers_in_order_and_a_new_front_stops_the_head(home_store, told):
     put_job(home_store, 1)
@@ -748,6 +766,50 @@ def test_an_answer_runs_at_the_front_and_pushes_back_the_head(home_store, told):
         assert Jobs.get(2)["state"] == "running" and Jobs.get(2)["pid"] == os.getpid()
         assert Runner.startable() is None
     assert Queue.ordered() == [1] and Jobs.get(2)["state"] == "finished"
+
+
+def answer_behind_a_holder(monkeypatch):
+    monkeypatch.setattr(jobs, "QUEUE_LOOK_SECONDS", 0.01)
+    Jobs.save(
+        dict(
+            Jobs.new(["mgen", "a cat"]),
+            state="running",
+            holds="mgen",
+            pid=os.getpid(),
+            pid_began=began_at(os.getpid()),
+        )
+    )
+    add_back(1)
+    entered = threading.Event()
+
+    def answer():
+        with jobs.answering():
+            entered.set()
+
+    thread = threading.Thread(target=answer)
+    thread.start()
+    return thread, entered
+
+
+@pytest.mark.spec("JOB-8", "CNV-19")
+def test_an_answer_behind_a_memory_holder_waits_until_the_holder_leaves(home_store, monkeypatch):
+    thread, entered = answer_behind_a_holder(monkeypatch)
+    assert not entered.wait(0.2) and Queue.ordered() == [1, 2]
+    Queue.remove(1)
+    assert entered.wait(2)
+    thread.join(2)
+    assert Queue.ordered() == []
+
+
+@pytest.mark.spec("JOB-8", "CNV-19")
+def test_a_stop_ends_the_wait_behind_a_memory_holder(home_store, monkeypatch):
+    thread, entered = answer_behind_a_holder(monkeypatch)
+    assert not entered.wait(0.2)
+    for _, stopped in list(jobs.ANSWERS.values()):
+        stopped.set()
+    assert entered.wait(2)
+    thread.join(2)
+    assert Queue.ordered() == [1]
 
 
 @pytest.mark.spec("JOB-7")

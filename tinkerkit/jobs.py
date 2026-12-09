@@ -52,11 +52,19 @@ class Queue:
 
     @staticmethod
     def add_front(number):
-        pushed_back = Queue.head()
-        Queue.place(number, lambda others: [number] + others)
-        if pushed_back not in (None, number) and (JOBS.get(pushed_back) or {}).get("pid"):
-            signal_job(JOBS.get(pushed_back))
+        ahead = Queue.other_head(number)
+        if holds_the_memory(ahead):
+            Queue.place(number, lambda others: others[:1] + [number] + others[1:])
+        else:
+            Queue.place(number, lambda others: [number] + others)
+            if ahead.get("pid"):
+                signal_job(ahead)
         Runner.wake.set()
+
+    @staticmethod
+    def other_head(number):
+        head = Queue.head()
+        return {} if head in (None, number) else JOBS.get(head) or {}
 
     @staticmethod
     def add_back(number):
@@ -608,15 +616,22 @@ def answering():
     job = Jobs.save(
         dict(Jobs.new(["chat"]), state="running", pid=os.getpid(), pid_began=began_at(os.getpid()))
     )
-    ANSWERS[threading.get_ident()] = (job["number"], threading.Event())
+    stopped = threading.Event()
+    ANSWERS[threading.get_ident()] = (job["number"], stopped)
     try:
         Queue.add_front(job["number"])
+        wait_to_be_the_head(job["number"], stopped)
         yield
     finally:
         ANSWERS.pop(threading.get_ident(), None)
         Queue.remove(job["number"])
         Jobs.update(job["number"], state="finished")
         Runner.wake.set()
+
+
+def wait_to_be_the_head(number, stopped):
+    while Queue.head() != number and not stopped.wait(QUEUE_LOOK_SECONDS):
+        pass
 
 
 def answer_stopped():
@@ -668,6 +683,10 @@ def settled(job, queue):
 
 def is_lost(job, queue):
     return job["number"] in queue and not alive(job.get("pid"), job.get("pid_began"))
+
+
+def holds_the_memory(job):
+    return bool(job.get("holds")) and alive(job.get("pid"), job.get("pid_began"))
 
 
 def alive(pid, began=None):

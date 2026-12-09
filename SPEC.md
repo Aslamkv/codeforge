@@ -471,7 +471,9 @@ goes to the front, so the person is always answered first.
 - **JOB-8** The home keeps one queue (`Queue`): an ordered list of job numbers, and only its head runs. A job the person
   asks for (a dream they run included) is added at the front; a job Tinker queues itself (an idle dream, a
   calibration, a reflection's learn) is added at the back, pushing nothing back. The head a new front pushes back is sent `JOB_STOP_SIGNAL`: it saves
-  itself, its process ends, and it stays queued, second. A job leaves the queue when it ends or is stopped. No rule
+  itself, its process ends, and it stays queued, second. A head that holds the memory (`holds`, the tool it runs
+  for its length, **SKL-5**, **SKL-6**) and is alive is not pushed back: the new front job is added second and
+  nothing is signalled. A job leaves the queue when it ends or is stopped. No rule
   refuses a job because another runs: not the conversation's task, nor a second exercise.
 - **JOB-9** A live Tinker is an event loop: it takes requests, starts long work as a job and goes back to
   listening. The conversation (the console, a channel's bot) and a job command in a terminal are live Tinkers;
@@ -1170,7 +1172,8 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   only the path of another existing file, as when a program's printed path is sent into it, takes that file's
   content. A run that exits
   non-zero, or a `files` skill that gives no file, fails with what it printed.
-- **SKL-5** A learn ends with one trial run with the slots' sample values, after the model in use is unloaded.
+- **SKL-5** A learn ends with one trial run with the slots' sample values, after the model in use is unloaded;
+  for the trial's length the job holds the memory (**JOB-8**), and after it the unloaded model is loaded again.
   A slot whose sample value is the name of a file the trial wrote is a file the line writes: the template takes
   that name in its place, fixed, and the slot is dropped (**SKL-2**).
   A trial that fails is told to the model once, with what the run printed (its last `SKILL_TRIAL_OUTPUT_CHARS`),
@@ -1183,8 +1186,9 @@ A command of the person's, learned once as a skill, runs from a chat in words an
 - **SKL-6** `skill NAME[:N] WORDS` (a job) fills form N's slots (form 1 with no N) from the words in order, one word each, the last slot
   taking all the words left; with fewer words than slots, the words fill the last slots and each first slot
   left over takes its sample, when it has one. It runs the skill with no question first: the person taught it. When the
-  skill's peak memory and the loaded model do not both fit in the computer's RAM, the model is unloaded first.
-  The use is added to the skill's history, and the job's ending carries the files, or the text, as labelled
+  skill's peak memory and the loaded model do not both fit in the computer's RAM, the model is unloaded first,
+  the job holds the memory for the run's length (**JOB-8**), and the model is loaded again after it,
+  as it was: with the same context, an embedding model through embedding. The use is added to the skill's history, and the job's ending carries the files, or the text, as labelled
   details (`File` for each file, `Printed` for each line of text). An unknown
   name says so and lists the skills; an unknown form says so and lists the skill's forms.
 - **SKL-7** The result goes to the asker only (**CNV-9**): in a Telegram chat an image (`formats.Image`) with
@@ -1481,7 +1485,10 @@ The terminal and the chats are one conversation: the same commands, the same ans
   (`✅ jarvis added`). Any other reply is shown.
 - **CNV-19** A chat or a command line is a job at the front (**JOB-1**, **JOB-8**); while it pushes back the
   job that ran (`Talk.pausing_jobs`), its note says which job that is, and that it goes on once they have
-  their answer. The answering itself is no job that runs: neither the note, the status nor the model names it.
+  their answer. Behind a head that holds the memory (**JOB-8**) the answer waits until its job is the head
+  (looking every `QUEUE_LOOK_SECONDS`), and the note says so instead: "⏳ Waiting for TOOL (#N), which needs the
+  memory; I'll answer when it's done". The answering itself is no job that runs: neither the note, the status
+  nor the model names it.
 - **CNV-20** `Shell` serves an instruction: `propose` gives one command line from its thread (**INS-2**),
   checked before it is shown (**INS-3**); `take` hands the proposal over once; `run` starts it (**INS-4**); and
   `folded` shows a run's exit code and output.

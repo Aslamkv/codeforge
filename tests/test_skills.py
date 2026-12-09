@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import made_program, quick_model_replying
 
-from tinkerkit import skills
+from tinkerkit import jobs, skills
 from tinkerkit.build.project import TrackedWork
 from tinkerkit.model.models import LoadedModel, Models
 from tinkerkit.prompts import Prompts
@@ -564,6 +564,7 @@ def learning_world(monkeypatch, skill, loaded=("qwen3", "nomic"), redrafts=()):
         skills.Ollama, "loaded_models", staticmethod(lambda: [LoadedModel(name, 1) for name in loaded])
     )
     monkeypatch.setattr(skills.Ollama, "unload", staticmethod(lambda name: seen.append(("unload", name))))
+    monkeypatch.setattr(skills.Ollama, "load", staticmethod(lambda model: seen.append(("load", model.name))))
     return seen
 
 
@@ -589,7 +590,14 @@ def test_learned_unloads_the_models_then_trials_with_the_sample_values_and_saves
     )
     seen = learning_world(monkeypatch, skill)
     result = SkillLearner.learned("greet", "say hello")
-    assert seen == [("probe", "greet"), ("drafted", "say hello"), ("unload", "qwen3"), ("unload", "nomic")]
+    assert seen == [
+        ("probe", "greet"),
+        ("drafted", "say hello"),
+        ("unload", "qwen3"),
+        ("unload", "nomic"),
+        ("load", "qwen3"),
+        ("load", "nomic"),
+    ]
     assert (result.ok, result.text) == (True, "hello you\n")
     saved = Skills.get("greet")
     assert saved.forms[0].state == "proven" and saved.forms[0].peak_memory == result.peak_memory > 0
@@ -705,9 +713,20 @@ def test_learned_trial_that_fails_redrafts_with_what_it_printed_and_saves_the_re
     )
     result = SkillLearner.learned("draw", "draw")
     assert ("redrafted", "its trial failed, printing: no such image: reference.jpg") in seen
-    assert seen[-2:] == [("unload", "qwen3"), ("unload", "nomic")]
+    assert seen[-4:] == [("unload", "qwen3"), ("unload", "nomic"), ("load", "qwen3"), ("load", "nomic")]
     assert (result.ok, result.text) == (True, "drawn\n")
     assert Skills.get("draw").forms[0].template == "echo drawn"
+
+
+@pytest.mark.spec("SKL-5", "JOB-8")
+def test_learned_trial_holds_the_memory_for_its_run(plain_shell, monkeypatch):
+    skill = made_skill(
+        "greet", template="echo hello {who}", output="text", slots=[{"name": "who", "sample": "you"}]
+    )
+    learning_world(monkeypatch, skill)
+    holds = holds_seen_during_run(monkeypatch)
+    SkillLearner.learned("greet", "say hello")
+    assert holds == ["greet"] and jobs.Jobs.get(1).get("holds") is None
 
 
 @pytest.mark.spec("SKL-5")
@@ -1033,12 +1052,13 @@ def test_values_with_fewer_words_fill_the_last_slots_and_the_first_take_their_sa
     assert skill.forms[0].values([]) == {"mode": "quick", "prompt": "a cat"}
 
 
-def using_world(monkeypatch, total, loaded=(("qwen3", 600),)):
+def using_world(monkeypatch, total, loaded=(("qwen3", 600),), reloaded=None):
     unloaded = []
     monkeypatch.setattr(
         skills.Ollama, "loaded_models", staticmethod(lambda: [LoadedModel(*model) for model in loaded])
     )
     monkeypatch.setattr(skills.Ollama, "unload", staticmethod(unloaded.append))
+    monkeypatch.setattr(skills.Ollama, "load", staticmethod(([] if reloaded is None else reloaded).append))
     monkeypatch.setattr(skills.Calibrator, "total_memory", staticmethod(lambda: total))
     return unloaded
 
@@ -1083,6 +1103,71 @@ def test_use_unloads_the_models_when_they_and_the_skill_do_not_fit(plain_shell, 
     unloaded = using_world(monkeypatch, total=1_099, loaded=(("qwen3", 300), ("nomic", 300)))
     skills.skill_used(greeting_skill(peak_memory=500), ["you"])
     assert unloaded == ["qwen3", "nomic"]
+
+
+@pytest.mark.spec("SKL-6")
+def test_use_that_unloaded_the_models_loads_them_again_after(plain_shell, monkeypatch):
+    reloaded = []
+    using_world(
+        monkeypatch, total=1_099, loaded=(("qwen3", 300, 131072), ("nomic", 300, 2048)), reloaded=reloaded
+    )
+    skills.skill_used(greeting_skill(peak_memory=500), ["you"])
+    assert reloaded == [LoadedModel("qwen3", 300, 131072), LoadedModel("nomic", 300, 2048)]
+
+
+def holds_seen_during_run(monkeypatch, runner_job="1"):
+    Home.store().put("jobs", "1", {"number": 1, "state": "running"})
+    monkeypatch.setenv(jobs.RUNNER_JOB_ENV, runner_job)
+    seen = []
+    run = SkillRun.run
+
+    def recorded(self, values):
+        seen.append(jobs.Jobs.get(1).get("holds"))
+        return run(self, values)
+
+    monkeypatch.setattr(SkillRun, "run", recorded)
+    return seen
+
+
+@pytest.mark.spec("SKL-6", "JOB-8")
+def test_use_that_unloads_the_models_holds_the_memory_for_the_run(plain_shell, monkeypatch):
+    using_world(monkeypatch, total=1_099)
+    seen = holds_seen_during_run(monkeypatch)
+    skills.skill_used(greeting_skill(peak_memory=500), ["you"])
+    assert seen == ["greet"] and jobs.Jobs.get(1).get("holds") is None
+
+
+@pytest.mark.spec("SKL-6", "JOB-8")
+def test_use_that_fails_still_lets_go_of_the_memory_and_loads_the_models_again(plain_shell, monkeypatch):
+    reloaded = []
+    using_world(monkeypatch, total=1_099, reloaded=reloaded)
+    holds_seen_during_run(monkeypatch)
+    monkeypatch.setattr(skills.Form, "used", lambda *_: None)
+
+    def broke(self, values):
+        raise OSError("broke")
+
+    monkeypatch.setattr(SkillRun, "run", broke)
+    with pytest.raises(OSError):
+        skills.skill_used(greeting_skill(peak_memory=500), ["you"])
+    assert jobs.Jobs.get(1).get("holds") is None and [model.name for model in reloaded] == ["qwen3"]
+
+
+@pytest.mark.spec("SKL-6", "JOB-8")
+def test_use_that_keeps_the_model_neither_holds_the_memory_nor_loads_it_again(plain_shell, monkeypatch):
+    reloaded = []
+    using_world(monkeypatch, total=1_100, reloaded=reloaded)
+    seen = holds_seen_during_run(monkeypatch)
+    skills.skill_used(greeting_skill(peak_memory=500), ["you"])
+    assert seen == [None] and reloaded == []
+
+
+@pytest.mark.spec("SKL-6", "JOB-8")
+def test_use_outside_a_runner_job_holds_nothing(plain_shell, monkeypatch):
+    using_world(monkeypatch, total=1_099)
+    seen = holds_seen_during_run(monkeypatch, runner_job="")
+    skills.skill_used(greeting_skill(peak_memory=500), ["you"])
+    assert seen == [None]
 
 
 @pytest.mark.spec("SKL-6")

@@ -621,6 +621,50 @@ def test_loading_shows_only_when_the_model_is_not_in_memory(loaded, phases, monk
     assert shown == phases
 
 
+@pytest.mark.spec("SKL-6")
+def test_loaded_models_carry_their_context(monkeypatch):
+    ps = {"models": [{"name": "qwen", "size": 9, "context_length": 131072}, {"name": "old", "size": 2}]}
+    monkeypatch.setattr(Ollama, "get_json", staticmethod(lambda path, *rest, **options: ps))
+    assert Ollama.loaded_models() == [LoadedModel("qwen", 9, 131072), LoadedModel("old", 2)]
+
+
+def loads_seen(monkeypatch, capabilities):
+    seen = []
+    monkeypatch.setattr(Ollama, "capabilities", staticmethod(lambda name: capabilities))
+    monkeypatch.setattr(
+        Ollama,
+        "chat",
+        staticmethod(lambda name, messages, keep_alive, options: seen.append(("chat", options))),
+    )
+    monkeypatch.setattr(
+        Ollama, "get_json", staticmethod(lambda path, payload=None, **options: seen.append((path, payload)))
+    )
+    return seen
+
+
+@pytest.mark.spec("SKL-6")
+def test_load_gives_a_chat_model_the_context_it_had(monkeypatch):
+    seen = loads_seen(monkeypatch, ["completion", "vision"])
+    Ollama.load(LoadedModel("qwen", 9, 131072))
+    assert seen == [("chat", {"num_ctx": 131072})]
+
+
+@pytest.mark.spec("SKL-6")
+def test_load_of_a_model_without_a_known_context_asks_for_none(monkeypatch):
+    seen = loads_seen(monkeypatch, ["completion"])
+    Ollama.load(LoadedModel("qwen", 9))
+    assert seen == [("chat", None)]
+
+
+@pytest.mark.spec("SKL-6")
+def test_load_of_an_embedding_model_goes_through_embedding(monkeypatch):
+    seen = loads_seen(monkeypatch, ["embedding"])
+    Ollama.load(LoadedModel("embed", 1, 32768))
+    assert seen == [
+        ("/api/embed", {"model": "embed", "input": [], "keep_alive": model_module.EMBED_KEEP_ALIVE})
+    ]
+
+
 @pytest.mark.spec("MOD-7")
 def test_chat_streams_and_gives_the_final_chunk(monkeypatch):
     sent = []

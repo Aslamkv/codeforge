@@ -311,7 +311,8 @@ paths of files it made (an image generator, say) sends those files to that chat 
 terminal or typed input fails, and Tinker says why.
 
 While a job runs, just ask: a chat or a command line pauses it (it saves itself), answers you, and the job
-goes on (see [Jobs](#jobs-)).
+goes on (see [Jobs](#jobs-)). A skill that needed the whole memory isn't paused: your chat waits for it, and
+says so.
 
 ## Chat Channels 📡
 
@@ -581,7 +582,8 @@ tinker skill forget mgen       # asks first
 Only the slot values change when a skill runs, each safely quoted: the model never writes shell. A skill
 gives back the files it wrote (in a chat, an image is sent as a photo, any other file as a file; in a
 terminal, the file is opened) or the text it printed. If the skill and the loaded model don't both fit in
-memory, the model is unloaded first. Learning a skill and running one are each a [job](#jobs-).
+memory, the model is unloaded first and loaded again after, as it was. Until then a chat waits for the skill
+instead of pausing it, and says what it waits for. Learning a skill and running one are each a [job](#jobs-).
 
 In a chat, say it in your own words: "I have an alias mgen, use it to generate images from now on" learns
 it, and "generate an image of a shark" then runs it. "Learn mgen and use it to make a shark", or "use mgen to

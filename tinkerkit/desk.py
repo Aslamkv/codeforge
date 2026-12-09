@@ -69,6 +69,7 @@ from .jobs import (
     answering,
     emptied_queue,
     ending,
+    holds_the_memory,
     job_number,
     job_view,
     printed_lines,
@@ -2363,6 +2364,10 @@ class Desk:
         return [self.running(job, job["number"] == ordered[0]) for job in jobs]
 
     def running(self, job, at_head):
+        holding = {"holds": job["holds"]} if holds_the_memory(job) else {}
+        return dict(self.shown(job, at_head), number=job["number"], **holding)
+
+    def shown(self, job, at_head):
         if at_head and self.busy():
             progress = self.reporter.progress
             return {"title": progress.title, "brief": progress.brief(), "text": progress.text()}
@@ -2930,6 +2935,12 @@ class Talk:
             lines = [
                 "⏳ **Getting ready to answer** (the AI model is loading, or finishing something). "
                 "I'll answer here in a moment."
+            ]
+        elif running[0].get("holds"):
+            holder = running[0]
+            lines = [
+                f"⏳ Waiting for **{holder['holds']}** (#{holder['number']}), which needs the memory; "
+                "I'll answer when it's done."
             ]
         else:
             lines = [

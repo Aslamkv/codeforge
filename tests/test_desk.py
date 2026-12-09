@@ -633,6 +633,13 @@ def test_talk_without_a_model_says_so():
     assert "Getting ready to answer" in Talk.busy_note([])
 
 
+@pytest.mark.spec("CNV-19")
+def test_the_note_behind_a_memory_holder_says_the_answer_waits_for_it():
+    assert Talk.busy_note([{"brief": "**mgen**", "number": 7, "holds": "mgen"}]) == (
+        "⏳ Waiting for **mgen** (#7), which needs the memory; I'll answer when it's done."
+    )
+
+
 def chatted(desk, channel, monkeypatch, asked):
     replies = []
     monkeypatch.setattr(Models, "quick", staticmethod(lambda: QuickModel("m", {}, None)))
@@ -2679,6 +2686,16 @@ def test_running_now_lists_the_queue_in_order_from_saved_progress(home_store, tm
         keep_job(home_store, number, os.getpid(), snapshot(title=title), title=title, state="queued")
         add_back(number)
     assert [job["title"] for job in desk.running_now()] == ["learn go", "calc"]
+    assert [job["number"] for job in desk.running_now()] == [2, 1]
+    assert all("holds" not in job for job in desk.running_now())
+
+
+@pytest.mark.spec("CNV-19", "JOB-8")
+def test_running_now_says_which_job_holds_the_memory(home_store, tmp_path):
+    desk = Desk([Recorder()], tmp_path)
+    keep_job(home_store, 1, os.getpid(), snapshot(title="mgen"), title="mgen", holds="mgen")
+    add_back(1)
+    assert desk.running_now()[0]["holds"] == "mgen"
 
 
 @pytest.mark.spec("CNV-19")

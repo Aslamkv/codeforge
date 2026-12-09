@@ -1,3 +1,4 @@
+import contextlib
 import os
 import re
 import shlex
@@ -18,6 +19,7 @@ from .settings import Home, confirm_deletion
 from .text import now_text
 from .workspace import TaughtCommands
 lazy from .build.project import ending
+lazy from .jobs import Jobs, runner_job
 
 COLLECTION = "skills"
 SKILL_PROBE_SECONDS = 10
@@ -149,8 +151,8 @@ def skill_used(skill, words, number=1):
     form = skill.form(number)
     values = form.values(words)
     SkillRun(skill, form).command(values)
-    make_room_for(form)
-    result = SkillRun(skill, form).run(values)
+    with held_while(skill.name, make_room_for(form)):
+        result = SkillRun(skill, form).run(values)
     form.used(values, result.ok)
     Skills.put(skill)
     return result
@@ -161,11 +163,41 @@ def make_room_for(form):
     total = Calibrator.total_memory()
     if total is None or form.peak_memory + sum(model.size_bytes for model in loaded) > total:
         unloaded(loaded)
+        return loaded
+    return []
+
+
+@contextlib.contextmanager
+def held_while(name, unloaded_models):
+    try:
+        with memory_held(name, unloaded_models):
+            yield
+    finally:
+        reloaded(unloaded_models)
+
+
+@contextlib.contextmanager
+def memory_held(name, unloaded_models):
+    number = runner_job() if unloaded_models else None
+    if number is None:
+        yield
+        return
+    Jobs.update(number, holds=name)
+    try:
+        yield
+    finally:
+        Jobs.update(number, holds=None)
 
 
 def unloaded(models):
     for model in models:
         Ollama.unload(model.name)
+    return models
+
+
+def reloaded(models):
+    for model in models:
+        Ollama.load(model)
 
 
 def forgotten(name, yes=False):
@@ -287,8 +319,8 @@ class SkillLearner:
         form = skill.form(1)
         form.trash_instead_of_rm()
         SkillLearner.check_trial(SkillRun(skill, form).command(form.samples()))
-        unloaded(Ollama.loaded_models() or [])
-        result = SkillRun(skill, form).run(form.samples())
+        with held_while(skill.name, unloaded(Ollama.loaded_models() or [])):
+            result = SkillRun(skill, form).run(form.samples())
         if result.ok:
             form.state = "proven"
             form.peak_memory = result.peak_memory

@@ -20,6 +20,7 @@ from ..settings import (
     CRASHED_LIMIT_SHARE,
     DEFAULT_CONFIG,
     DEFAULT_THINK,
+    EMBED_KEEP_ALIVE,
     FIRST_CHAT_CONTEXT,
     FIX_MAX_TOKENS,
     GIGABYTE,
@@ -65,7 +66,7 @@ QuickModel = namedtuple("QuickModel", "name options think")
 SENSES = ("vision", "audio")
 Capacity = namedtuple("Capacity", "largest_that_reads smallest_that_failed")
 ContextSplit = namedtuple("ContextSplit", "prompt_budget longest_reply")
-LoadedModel = namedtuple("LoadedModel", "name size_bytes")
+LoadedModel = namedtuple("LoadedModel", "name size_bytes context", defaults=(None,))
 
 
 class Answer(namedtuple("Answer", "value why thought", defaults=("", ""))):
@@ -1475,6 +1476,22 @@ class Ollama:
             pass
 
     @staticmethod
+    def load(model):
+        if "embedding" in (Ollama.capabilities(model.name) or ()):
+            Ollama.get_json("/api/embed", {"model": model.name, "input": [], "keep_alive": EMBED_KEEP_ALIVE})
+            return
+        try:
+            Ollama.chat(
+                model.name, [], Config.keep_alive(Config.get("keep_alive")), Ollama.context_options(model)
+            )
+        except OllamaError:
+            pass
+
+    @staticmethod
+    def context_options(model):
+        return None if model.context is None else {"num_ctx": model.context}
+
+    @staticmethod
     def installed_models():
         data = Ollama.get_json("/api/tags")
         return (
@@ -1487,7 +1504,11 @@ class Ollama:
         if data is None:
             return None
         return [
-            LoadedModel(model.get("name") or model.get("model") or "", model.get("size", 0))
+            LoadedModel(
+                model.get("name") or model.get("model") or "",
+                model.get("size", 0),
+                model.get("context_length"),
+            )
             for model in data.get("models", [])
         ]
 
