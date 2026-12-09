@@ -134,6 +134,28 @@ def test_a_prose_undo_is_no_undo_line(measured_model, fake_ollama, tmp_path):
     assert shell.take(channel, "1")["undo"] == ""
 
 
+@pytest.mark.spec("INS-2", "INS-3")
+@pytest.mark.parametrize(
+    ("undo", "kept"),
+    [
+        ("rm -f $(mktemp) /*", False),
+        ("sudo rm out/a.png", False),
+        ("rm out/a.png", True),
+        ("mv out/b.png out/a.png", True),
+    ],
+)
+def test_a_root_undo_or_one_irreversible_beyond_what_it_touches_is_no_undo_line(
+    undo, kept, measured_model, fake_ollama, tmp_path
+):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply(
+        '{"line": "cp a.png out/a.png", "does": "copies a", "touches": ["out/a.png"], "undo": "' + undo + '"}'
+    )
+    shown = shell.propose(channel, Message("1", "copy a"), "", 300, asked("copy a"))
+    assert (undo in shown) is kept
+    assert shell.take(channel, "1")["undo"] == (undo if kept else "")
+
+
 @pytest.mark.spec("INS-2")
 def test_an_irreversible_line_cant_be_undone_whatever_the_model_says(measured_model, fake_ollama, tmp_path):
     shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
@@ -241,7 +263,7 @@ def test_any_other_line_is_a_guess_that_waits(line, known, tmp_path):
 def test_a_line_that_changes_files_shaped_like_a_recalled_tool_line_runs_at_once_keeping_its_undo(tmp_path):
     checked = Checked.of("echo hi > out.txt", tmp_path, ["echo hi > out.txt"])
     assert isinstance(checked, AtOnceLine) and not isinstance(checked, ReadOnlyLine)
-    assert checked.undo("rm out.txt") == "rm out.txt"
+    assert checked.undo("rm out.txt", ["out.txt"], tmp_path) == "rm out.txt"
 
 
 @pytest.mark.spec("INS-9", "INS-3")
@@ -332,14 +354,30 @@ def test_a_proposed_command_names_the_system_and_its_tools(measured_model, fake_
 OPEN_LINE = "open: #3 Small Craft (book, /reading/craft.md)"
 
 
-@pytest.mark.spec("CNV-25")
+@pytest.mark.spec("CNV-25", "INS-2")
 def test_a_proposed_command_inside_a_reading_ends_its_prompt_with_the_open_line(
     measured_model, fake_ollama, tmp_path
 ):
     shell = Shell(Talk("cmds"), tmp_path, Questions())
     fake_ollama.reply('{"line": "ls", "does": "lists"}')
     shell.propose(Recorder(), Message("1", "collage these"), OPEN_LINE, 300, asked("collage these"))
-    assert fake_ollama.calls[-1]["messages"][0]["content"].endswith("\n\n" + OPEN_LINE)
+    labelled = Prompts.COMMAND_OPEN_READINGS.format(opened=OPEN_LINE)
+    assert fake_ollama.calls[-1]["messages"][0]["content"].endswith(labelled)
+
+
+@pytest.mark.spec("INS-2")
+def test_a_proposed_command_names_every_open_reading_under_the_rule_in_order(
+    measured_model, fake_ollama, tmp_path
+):
+    shell = Shell(Talk("cmds"), tmp_path, Questions())
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
+    paths = ["/photos/a.jpg", "/photos/b.jpg", "/photos/c.jpg"]
+    opened = "\n".join(f"open: #{n} Shot (image, {path})" for n, path in enumerate(paths, 1))
+    shell.propose(Recorder(), Message("1", "collage these"), opened, 300, asked("collage these"))
+    system = fake_ollama.calls[-1]["messages"][0]["content"]
+    rule = Prompts.COMMAND_OPEN_READINGS.format(opened="")
+    places = [system.index(path) for path in paths]
+    assert rule in system and system.index(rule) < places[0] and places == sorted(places)
 
 
 @pytest.mark.spec("CNV-25")
@@ -399,7 +437,7 @@ def test_shell_proposes_one_command(measured_model, fake_ollama):
         }
         and shell.take(channel, "1") is None
     )
-    fake_ollama.reply('{"line": "ls\\nrm x", "does": "two"}')
+    fake_ollama.reply('{"line": "ls\\nrm x", "does": "two"}', times=2)
     assert shell.propose(channel, Message("1", "x"), "", 300, asked("x")).startswith(
         "🤷 **No command found:**"
     )
@@ -513,8 +551,8 @@ def test_a_later_proposal_probes_nothing(measured_model, fake_ollama, shell_worl
 def test_shell_refuses_a_line_that_is_no_command(measured_model, fake_ollama):
     shell, channel = Shell(Talk("cmds"), Path.cwd(), Questions()), Recorder()
 
-    def proposed(line):
-        fake_ollama.reply(json.dumps({"line": line, "does": "something"}))
+    def proposed(line, times=1):
+        fake_ollama.reply(json.dumps({"line": line, "does": "something"}), times=times)
         shown = shell.propose(channel, Message("1", "x"), "", 300, asked("x"))
         shell.take(channel, "1")
         return shown
@@ -524,7 +562,7 @@ def test_shell_refuses_a_line_that_is_no_command(measured_model, fake_ollama):
     assert unreadable.startswith("🤷 **Couldn't read the model's answer:**")
     assert "No command found" not in unreadable and shell.take(channel, "1") is None
     for prose in ("No single line can satisfy this request.", "I can't do that", "./no-such-script.sh"):
-        assert proposed(prose).startswith("🤷 **No command found:**")
+        assert proposed(prose, times=2).startswith("🤷 **No command found:**")
         assert shell.take(channel, "1") is None
     for command in ("cd /tmp && ls", "for f in *; do echo $f; done", "LANG=C ls -l", "/bin/ls"):
         assert f"```\n{command}\n```" in proposed(command)
@@ -549,6 +587,150 @@ def test_two_unreadable_proposals_give_no_line_after_two_calls(measured_model, f
     shown = shell.propose(channel, Message("1", "list"), "", 300, asked("list"))
     assert shown.startswith("🤷 **Couldn't read the model's answer:**") and "No command found" not in shown
     assert len(fake_ollama.calls) == 2 and shell.take(channel, "1") is None
+
+
+def retried_text(fake_ollama):
+    first, second = (call["messages"] for call in fake_ollama.calls)
+    assert second[0] == first[0] and second[-1]["content"].startswith(first[-1]["content"])
+    return second[-1]["content"].removeprefix(first[-1]["content"])
+
+
+@pytest.mark.spec("INS-2", "CNV-25")
+def test_a_placeholder_path_line_is_asked_once_more_naming_the_word_and_the_open_paths(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    made_program(shell_world, "mgen", "true")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "mgen \'path/to/photo.jpg\' -o out.png", "does": "combines"}')
+    fake_ollama.reply('{"line": "mgen /reading/craft.md -o out.png", "does": "combines"}')
+    shown = shell.propose(channel, Message("1", "collage these"), OPEN_LINE, 300, asked("collage these"))
+    assert "```\nmgen /reading/craft.md -o out.png\n```" in shown and len(fake_ollama.calls) == 2
+    retry = retried_text(fake_ollama)
+    assert "path/to/photo.jpg" in retry and "/reading/craft.md" in retry and "'" not in retry
+
+
+@pytest.mark.spec("INS-2")
+def test_a_second_placeholder_path_line_is_shown_as_it_is(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "cat path/to/a.txt", "does": "shows"}', times=2)
+    shown = shell.propose(channel, Message("1", "show it"), "", 300, asked("show it"))
+    assert "```\ncat path/to/a.txt\n```" in shown and len(fake_ollama.calls) == 2
+    retry = retried_text(fake_ollama)
+    assert "path/to/a.txt" in retry and "open" not in retry.lower()
+
+
+@pytest.mark.spec("INS-2")
+def test_a_line_without_a_placeholder_path_is_asked_once(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "cat docs/path/to/a.txt", "does": "shows"}')
+    shell.propose(channel, Message("1", "show it"), "", 300, asked("show it"))
+    assert len(fake_ollama.calls) == 1
+
+
+@pytest.mark.spec("INS-2")
+def test_a_line_whose_command_is_not_installed_is_asked_once_more_naming_it(
+    measured_model, fake_ollama, tmp_path
+):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "zzmontage a.jpg b.jpg out.png", "does": "combines"}')
+    fake_ollama.reply('{"line": "ls a.jpg b.jpg", "does": "lists"}')
+    shown = shell.propose(channel, Message("1", "collage these"), "", 300, asked("collage these"))
+    assert "```\nls a.jpg b.jpg\n```" in shown and len(fake_ollama.calls) == 2
+    retry = retried_text(fake_ollama)
+    assert "zzmontage" in retry and "not installed" in retry
+
+
+@pytest.mark.spec("INS-2")
+def test_a_second_not_installed_line_gives_no_command_found(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "zzmontage a.jpg out.png", "does": "combines"}', times=2)
+    shown = shell.propose(channel, Message("1", "collage these"), "", 300, asked("collage these"))
+    assert shown.startswith("🤷 **No command found:**") and len(fake_ollama.calls) == 2
+
+
+@pytest.mark.spec("CNV-25")
+def test_a_multi_line_line_is_asked_once_more_for_one_line(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "ls a.jpg\\nls b.jpg", "does": "lists"}')
+    fake_ollama.reply('{"line": "ls a.jpg b.jpg", "does": "lists"}')
+    shown = shell.propose(channel, Message("1", "list these"), "", 300, asked("list these"))
+    assert "```\nls a.jpg b.jpg\n```" in shown and len(fake_ollama.calls) == 2
+    assert Prompts.COMMAND_ONE_LINE in retried_text(fake_ollama)
+
+
+@pytest.mark.spec("CNV-25")
+def test_a_second_multi_line_line_gives_no_command_found(measured_model, fake_ollama, tmp_path):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "ls a.jpg\\nls b.jpg", "does": "lists"}', times=2)
+    shown = shell.propose(channel, Message("1", "list these"), "", 300, asked("list these"))
+    assert shown.startswith("🤷 **No command found:**") and len(fake_ollama.calls) == 2
+
+
+@pytest.mark.spec("CNV-25")
+@pytest.mark.parametrize("blank", ["  ", "\\n"])
+def test_a_blank_line_gives_no_command_found_without_asking_again(
+    measured_model, fake_ollama, tmp_path, blank
+):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply(f'{{"line": "{blank}", "does": "nothing"}}', times=2)
+    shown = shell.propose(channel, Message("1", "list these"), "", 300, asked("list these"))
+    assert shown.startswith("🤷 **No command found:**") and len(fake_ollama.calls) == 1
+
+
+@pytest.mark.spec("INS-2")
+def test_a_placeholder_line_is_asked_again_only_once_even_when_then_not_installed(
+    measured_model, fake_ollama, tmp_path
+):
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "cat path/to/a.txt", "does": "shows"}')
+    fake_ollama.reply('{"line": "zzmontage a.txt", "does": "shows"}')
+    shown = shell.propose(channel, Message("1", "show it"), "", 300, asked("show it"))
+    assert shown.startswith("🤷 **No command found:**") and len(fake_ollama.calls) == 2
+
+
+@pytest.mark.spec("INS-2")
+def test_a_line_naming_a_missing_file_is_asked_once_more_naming_it_and_the_open_paths(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    made_program(shell_world, "mgen", "true")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "mgen -q photo.jpg", "does": "combines"}')
+    fake_ollama.reply('{"line": "mgen -q /reading/other.jpg", "does": "combines"}')
+    shown = shell.propose(channel, Message("1", "collage these"), OPEN_LINE, 300, asked("collage these"))
+    assert "```\nmgen -q /reading/other.jpg\n```" in shown and len(fake_ollama.calls) == 2
+    retry = retried_text(fake_ollama)
+    assert "photo.jpg" in retry and "does not exist" in retry and "/reading/craft.md" in retry
+
+
+@pytest.mark.spec("INS-2")
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"line": "mgen photo.jpg", "does": "combines"}',
+        '{"line": "mgen -o made.png", "does": "makes", "touches": ["made.png"]}',
+        '{"line": "mgen https://example.com/a.jpg", "does": "fetches"}',
+    ],
+)
+def test_a_line_naming_only_real_created_or_web_files_is_asked_once(
+    measured_model, fake_ollama, shell_world, tmp_path, answer
+):
+    made_program(shell_world, "mgen", "true")
+    (tmp_path / "photo.jpg").write_text("")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply(answer)
+    shell.propose(channel, Message("1", "collage these"), OPEN_LINE, 300, asked("collage these"))
+    assert len(fake_ollama.calls) == 1
+
+
+@pytest.mark.spec("INS-2")
+def test_a_missing_file_line_without_open_readings_is_asked_once(
+    measured_model, fake_ollama, shell_world, tmp_path
+):
+    made_program(shell_world, "mgen", "true")
+    shell, channel = Shell(Talk("cmds"), tmp_path, Questions()), Recorder()
+    fake_ollama.reply('{"line": "mgen photo.jpg", "does": "combines"}')
+    shell.propose(channel, Message("1", "collage these"), "", 300, asked("collage these"))
+    assert len(fake_ollama.calls) == 1
 
 
 @pytest.mark.spec("INS-3")

@@ -129,6 +129,8 @@ CHAT_ROUTE_TOKENS = 64
 LEARN_FILES = "--files"
 MODEL_BUSY_NOTE_AFTER_SECONDS = 5
 MODEL_BUSY_NOTE_EDIT_SECONDS = 30
+TINKER_RUN_DEFAULT_SECONDS = 120
+TINKER_RUN_SECONDS = {"read": 600}
 
 CHAT_COMMAND_OUTPUT_READ_CHARS = 6000
 
@@ -851,7 +853,7 @@ class Desk:
         self.feedback = RouteFeedback(self.routes, self.route_state, quiet_line, asks_for_words)
         self.episodes = ChatEpisodes(self.route_state)
         self.told_episodes = {}
-        self.exits = threading.local()
+        self.exits = Exits()
         self.lock, self.talk = (
             threading.Lock(),
             Talk(
@@ -1296,7 +1298,7 @@ class Desk:
             self.instruct_routed(channel, message)
             return
         mode_before = self.inside.get(message.chat)
-        self.exits.nonzero = False
+        self.exits.nonzero = self.exits.timed_out = False
         reply = self.answer(message, channel)
         if not reply:
             return
@@ -1695,6 +1697,8 @@ class Desk:
             return md(t"📚 **{' '.join(words)}**\n{self.tinker(words, env=self.inside_env(chat)):block}")
         sources = self.shelf.sources(words[1:])
         reply = self.by_table(channel, chat, words)
+        if self.exits.timed_out:
+            return reply
         return reply and reply + self.entered(channel, chat, sources)
 
     def inside_env(self, chat):
@@ -2373,9 +2377,15 @@ class Desk:
             return {"title": progress.title, "brief": progress.brief(), "text": progress.text()}
         return described(dict({"title": job["title"]}, **(job.get("progress") or {})))
 
-    def tinker(self, arguments, timeout=120, env=None):
-        done = self.run_tinker(arguments, timeout, env)
+    def tinker(self, arguments, env=None):
+        timeout = TINKER_RUN_SECONDS.get(arguments[0], TINKER_RUN_DEFAULT_SECONDS)
+        try:
+            done = self.run_tinker(arguments, timeout, env)
+        except subprocess.TimeoutExpired:
+            self.exits.nonzero = self.exits.timed_out = True
+            return f"⏱ /{' '.join(arguments)} took over {timeout} s and was stopped"
         self.exits.nonzero = bool(done.returncode)
+        self.exits.timed_out = False
         return shown_output(done.stdout + done.stderr)
 
     def previewed(self, arguments):
@@ -2394,6 +2404,11 @@ class Desk:
             env=tinker_environment(NO_COLOR="1", **(env or {})),
             timeout=timeout,
         )
+
+
+class Exits(threading.local):
+    nonzero = False
+    timed_out = False
 
 
 class ChatState:

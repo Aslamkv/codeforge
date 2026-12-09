@@ -345,6 +345,19 @@ def test_drafted_asks_again_when_a_file_at_hand_is_not_a_slot_sample(monkeypatch
 
 
 @pytest.mark.spec("SKL-2")
+def test_drafted_tells_where_slots_the_template_does_not_hold_go(monkeypatch):
+    slots = [{"name": name, "sample": "x"} for name in ("source", "target", "size")]
+    lacking = draft_reply(template="thumbs {source} out.png", slots=slots)
+    asked = drafting(monkeypatch, lacking, draft_reply())
+    SkillDrafting(made_probe(), "make a thumbnail").drafted()
+    assert len(asked) == 2
+    assert (
+        "The template does not hold the slots size, target: put {size}, {target} in the template where the usage "
+        "takes it, or drop the slot size, target"
+    ) in asked[1][-1]["content"]
+
+
+@pytest.mark.spec("SKL-2")
 def test_drafted_fails_when_the_redraft_leaves_a_file_at_hand_out_too(monkeypatch):
     asked = drafting(monkeypatch, draft_reply())
     with pytest.raises(SystemExit, match="^The file at hand c.png is not the sample of a slot of its own$"):

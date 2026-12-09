@@ -551,10 +551,19 @@ class SkillDraft:
         named = {slot["name"] for slot in slots}
         held = set(SLOT_RE.findall(template))
         if named - held:
-            raise SystemExit(f"The template does not hold the slots {', '.join(sorted(named - held))}")
+            raise SystemExit(self.unheld(sorted(named - held)))
         if held - named:
             raise SystemExit(f"The template's {', '.join(sorted(held - named))} has no slot")
         return slots
+
+    @staticmethod
+    def unheld(names):
+        listed = ", ".join(names)
+        braced = ", ".join(f"{{{name}}}" for name in names)
+        return (
+            f"The template does not hold the slots {listed}: put {braced} in the template where the usage takes it, "
+            f"or drop the slot {listed}"
+        )
 
     def listed_slots(self):
         slots = self.reply.get("slots") or []

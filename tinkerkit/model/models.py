@@ -175,7 +175,7 @@ class Model:
         return Answer(content)
 
     def evict_others(self):
-        for loaded, _ in Ollama.loaded_models() or []:
+        for loaded in (model.name for model in Ollama.loaded_models() or []):
             if loaded and loaded != self.name and loaded not in Ollama.embedders:
                 self.note(f"unloading {loaded} (only one model in memory)")
                 Ollama.unload(loaded)
@@ -451,7 +451,8 @@ class Model:
 
     def loaded_size(self):
         return next(
-            (size / 1e9 for model_name, size in Ollama.loaded_models() or [] if model_name == self.name), None
+            (model.size_bytes / 1e9 for model in Ollama.loaded_models() or [] if model.name == self.name),
+            None,
         )
 
     def unload(self):
@@ -1277,7 +1278,7 @@ class GrowingReading(Reading):
 
     def loaded_size(self):
         name = self.calibrator.name
-        return next((size for loaded, size in Ollama.loaded_models() or [] if loaded == name), None)
+        return next((model.size_bytes for model in Ollama.loaded_models() or [] if model.name == name), None)
 
 
 class Ollama:

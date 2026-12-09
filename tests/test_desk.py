@@ -4306,13 +4306,14 @@ def test_a_read_only_line_shaped_like_a_tool_memory_starts_at_once(instructed, m
 def test_a_line_run_at_once_backs_up_its_touches_and_keeps_its_undo(instructed, monkeypatch, tmp_path):
     desk, channel, _ = instructed
     (touched := tmp_path / "notes.txt").write_text("keep")
-    line = f"cp -n {touched} {tmp_path / 'copy.txt'}"
-    undo = f"rm {tmp_path / 'copy.txt'}"
+    copy = tmp_path / "copy.txt"
+    line = f"cp -n {touched} {copy}"
+    undo = f"rm {copy}"
 
     def propose(shell, channel, message, opened, tokens, thread):
         offered = {"line": line, "asked": message.text, "level": "low", "shown": None, "undo": undo}
         return Checked.of(line, shell.folder, ["cp -n ~/a.txt ~/b.txt"]).offer(
-            shell, channel, message.chat, offered | {"does": "copies", "touches": [str(touched)]}
+            shell, channel, message.chat, offered | {"does": "copies", "touches": [str(touched), str(copy)]}
         )
 
     monkeypatch.setattr(Shell, "propose", propose)
@@ -5729,6 +5730,34 @@ def test_the_enabled_chats_come_from_the_chat_channels_module(monkeypatch):
     enabled = object()
     monkeypatch.setattr(channels.Channels, "enabled", staticmethod(lambda: enabled))
     assert desk_module.chat_channels() is enabled
+
+
+def timing_out(desk, monkeypatch):
+    timeouts = []
+
+    def run_tinker(arguments, timeout, env=None):
+        timeouts.append(timeout)
+        raise subprocess.TimeoutExpired(arguments, timeout)
+
+    monkeypatch.delattr(desk, "tinker")
+    monkeypatch.setattr(desk, "run_tinker", run_tinker)
+    return timeouts
+
+
+@pytest.mark.spec("CNV-9")
+def test_a_timed_out_read_says_so_enters_nothing_and_the_chat_keeps_listening(desk, monkeypatch):
+    desk, channel, _ = desk
+    timeouts = timing_out(desk, monkeypatch)
+    entered = []
+    monkeypatch.setattr(Shelf, "entered", lambda self, words: entered.append(words) or [(3, "Boat")])
+    desk.handle(channel, Message("1", "/read x.jpg"))
+    assert "⏱ /read x.jpg took over 600 s and was stopped" in "".join(channel.texts())
+    assert timeouts == [600]
+    assert entered == []
+    assert "1" not in desk.inside
+    desk.handle(channel, Message("1", "/knowledge"))
+    assert "⏱ /knowledge took over 120 s and was stopped" in "".join(channel.texts())
+    assert timeouts == [600, 120]
 
 
 @pytest.mark.spec("SET-1")

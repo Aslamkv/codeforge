@@ -869,19 +869,23 @@ def growing(monkeypatch, sizes, memory):
 
 @pytest.mark.spec("MOD-10")
 def test_a_growing_model_that_fits_is_read_once_in_a_sample(monkeypatch):
-    probed = growing(monkeypatch, [[("other", 1e9), ("m", 5e9)], [("m", 5.1e9)]], 20e9)
+    probed = growing(
+        monkeypatch,
+        [[LoadedModel("other", 1e9, 4096), LoadedModel("m", 5e9, 2048)], [LoadedModel("m", 5.1e9, 2048)]],
+        20e9,
+    )
     assert probed.capacity(24576, {}) == (24576, None) and probed.tried == [(2048, 24576)]
 
 
 @pytest.mark.spec("MOD-10")
 def test_a_growing_model_that_does_not_fit_gets_the_capacity_from_its_rate(monkeypatch):
-    probed = growing(monkeypatch, [[("m", 5e9)], [("m", 5.1e9)]], 7.03e9)
+    probed = growing(monkeypatch, [[LoadedModel("m", 5e9, 2048)], [LoadedModel("m", 5.1e9, 2048)]], 7.03e9)
     assert probed.capacity(24576, {}) == (10240, 24576) and probed.tried == [(2048, 24576)]
 
 
 @pytest.mark.spec("MOD-10")
 def test_a_growing_model_whose_rate_fits_too_little_stops(monkeypatch):
-    probed = growing(monkeypatch, [[("m", 5e9)], [("m", 5.1e9)]], 6.5e9)
+    probed = growing(monkeypatch, [[LoadedModel("m", 5e9, 2048)], [LoadedModel("m", 5.1e9, 2048)]], 6.5e9)
     with pytest.raises(SystemExit, match="cannot hold even 1536"):
         probed.capacity(24576, {})
 
@@ -891,8 +895,16 @@ def test_a_growing_model_whose_rate_fits_too_little_stops(monkeypatch):
     ("sizes", "memory", "tried"),
     [
         ([None], 20e9, [(24576, 24576)]),
-        ([[("m", 5e9)], [("m", 5.1e9)]], None, [(2048, 24576), (24576, 24576)]),
-        ([[("m", 5e9)], [("m", 5e9)]], 4e9, [(2048, 24576), (24576, 24576)]),
+        (
+            [[LoadedModel("m", 5e9, 2048)], [LoadedModel("m", 5.1e9, 2048)]],
+            None,
+            [(2048, 24576), (24576, 24576)],
+        ),
+        (
+            [[LoadedModel("m", 5e9, 2048)], [LoadedModel("m", 5e9, 2048)]],
+            4e9,
+            [(2048, 24576), (24576, 24576)],
+        ),
     ],
 )
 def test_a_growing_model_of_unknown_size_reads_the_whole_target(monkeypatch, sizes, memory, tried):
@@ -1427,14 +1439,20 @@ def test_learn_chars_per_token(make_model):
 @pytest.mark.spec("MOD-21")
 def test_other_models_are_unloaded_and_a_grown_model_too(make_model, fake_ollama, monkeypatch):
     monkeypatch.setattr(
-        Ollama, "loaded_models", staticmethod(lambda: [("other", 1), ("embed", 1), (MODEL, 1)])
+        Ollama,
+        "loaded_models",
+        staticmethod(
+            lambda: [LoadedModel("other", 1, 4096), LoadedModel("embed", 1), LoadedModel(MODEL, 1, 2048)]
+        ),
     )
     Ollama.embedders.add("embed")
     fake_ollama.reply("ok")
     ask_a_question(make_model())
     assert fake_ollama.unloaded == ["other"]
     sizes = iter([10e9, 11e9, 12e9, 15e9])
-    monkeypatch.setattr(Ollama, "loaded_models", staticmethod(lambda: [(MODEL, next(sizes))]))
+    monkeypatch.setattr(
+        Ollama, "loaded_models", staticmethod(lambda: [LoadedModel(MODEL, next(sizes), 2048)])
+    )
     monkeypatch.setattr(Calibrator, "gpu_memory", classmethod(lambda cls: 16e9))
     model = Model(MODEL, MEASURED, 300, make_model().log, max_growth=1.15)
     for _ in range(3):

@@ -524,7 +524,11 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   undo}`, `undo` being the line that reverses it or `can't be undone`; a missing `undo`, or one other than `can't be
   undone` whose first word is no command (such as `none needed`), is no undo line, shown as
   putting back the backups of what it touches (nothing to undo when it touches nothing), never as ⚠️ "can't be
-  undone", which only the model's own `can't be undone` or **INS-3** gives. Before the first proposal, each word of
+  undone", which only the model's own `can't be undone` or **INS-3** gives. An undo that `Checked` (**INS-3**) finds a
+  root line, or irreversible with a path word (one holding `/` or `*`) not among `touches`, is no undo line either
+  (`rm -f $(mktemp) /*` is none; `rm out/a.png` touching `out/a.png` is one). The system prompt ends with the open readings' lines (**CNV-25**),
+  when any, under a rule saying they are files on this computer that a request about them (these photos, this
+  file, it) names by their full paths, never by sample or guessed ones. Before the first proposal, each word of
   the request that is a program on `PATH`, and no English word (`/usr/share/dict/words`, when there) if it is in
   the system's own folders (`/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`: `sips` is probed, `find` and `make` are
   not), and that no recalled `tool` memory's line uses is looked up: `which`, then its `tldr NAME` page when
@@ -540,8 +544,17 @@ starts, watches and signals: it never blocks Tinker, and it outlives it.
   routed `/instruct`, which `new` leaves (**CNV-18**). A reply that cannot be read (**PRM-2**) is asked once
   more, the thread followed by a turn that asks for only the JSON object and shows its keys; a second that
   cannot be read gives no line and says the model's answer could not be read, never that no command
-  was found. An empty or multi-line line gives no line and says so, as does a line whose first word is no command (not
-  found on `PATH`, not a shell builtin or keyword), such as the model's prose. The prompt always asks for a line:
+  was found. A multi-line line is asked once more, the thread followed by a turn saying the line spans several lines and
+  asking for it as one line; a second such line gives no line and says so. An empty line gives no line and says so, as does a line whose first word is no command (not
+  found on `PATH`, not a shell builtin or keyword), such as the model's prose. A line holding a placeholder path (a
+  word starting `path/to/`, as a help's usage shows) is asked once more, the thread followed by a turn naming that
+  word and the open readings' paths (**CNV-25**), when any; a second such line is shown as it is. A one-line line
+  whose first word is no command is asked once more, the thread followed by a turn naming that word as not
+  installed on this computer; a second such line gives no line and says so. While readings are open, a line naming a
+  file (a word with a letter-only suffix such as `.jpg`, not a URL) that does not exist under the folder, and that
+  the line does not itself create, is asked once more, the thread followed by a turn naming that word as a file that
+  does not exist and the open readings' paths; a second such line is shown as it is. A proposal is asked again at most
+  once, for the first of these reasons its line shows. The prompt always asks for a line:
   a problem stated with no request (`my downloads folder is a mess`), or one whose fix is unclear, gets a line that
   only looks at what it names (lists or measures it), never a change and never no line. After a run the instruction stays open, and a
   follow-up's proposal can use the last output.
@@ -1142,7 +1155,7 @@ A command of the person's, learned once as a skill, runs from a chat in words an
   (`NAME cannot be learned: <why>` with no PURPOSE). A file the line writes gets a fixed name in the template, not a slot, as
   each run has a folder of its own (**SKL-4**). A slot the template writes as `$name`, `${name}`, `"$name"`,
   `"{name}"` or `'{name}'`, where name is one of the reply's slots, is read as `{name}`; other `$` words, such as `$HOME`, stay as
-  written. A reply that fails these checks (no template, a slot the template does not hold, a template slot with
+  written. A reply that fails these checks (no template, a slot the template does not hold: `The template does not hold the slots X, Y: put {X}, {Y} in the template where the usage takes it, or drop the slot X, Y`, a template slot with
   no slot, a slot with no name or no sample value, an output neither `files` nor `text`, a template that is one of the skill's stored forms' templates, a file at hand that is not the whole sample of a slot of its own: `The file at hand PATH is not the sample of a slot of its own`) is asked for once more in the same
   conversation: the model is given its reply and why it failed (`SKILL_REDRAFT`). A second such reply fails the
   learn, saying why. `SKILL_SYSTEM` asks for `trash` over `rm`, and says the trial runs in an empty folder of its
@@ -1304,7 +1317,9 @@ The terminal and the chats are one conversation: the same commands, the same ans
   it does, and `/help`. It is never taken as a chat or a command.
 - **CNV-9** `Desk.answer` handles a command in one place: its own handler when the conversation has one
   (`Desk.handlers`, by command name), and otherwise by its action in the table (**CMD-1**): one that deletes asks first,
-  a `job` starts a task, a `terminal` one says to run it in a terminal, and the rest run as `tinker`. On the terminal, a
+  a `job` starts a task, a `terminal` one says to run it in a terminal, and the rest run as `tinker`. Such a run gets
+  120 s, and `read`, whose model reads each image, 600 s; one that does not finish in time is stopped and answered
+  `⏱ /COMMAND took over N s and was stopped`, and the conversation goes on listening. On the terminal, a
   `terminal` one runs there instead: `channel add` as **CNV-6** says, `channel remove` as a deletion, and
   `channel start [NAME]`, as `channel enable NAME` does once it is done, listens on each enabled channel (or the one
   named) not yet listened to, checked (**CHN-4**) and claimed as **CNV-7** says, its chat started there, and the banner

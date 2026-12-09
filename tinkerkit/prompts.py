@@ -1463,6 +1463,30 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         '"touches" and "undo", and nothing before or after it.'
     )
 
+    COMMAND_PLACEHOLDER_PATH = (
+        "Your line holds {word}, a placeholder copied from a usage example, not a real path. Reply with the "
+        "JSON again, the line naming the real files instead.{paths}"
+    )
+
+    COMMAND_PLACEHOLDER_OPEN_PATHS = " The open readings are: {paths}."
+
+    COMMAND_NOT_INSTALLED = (
+        "Your line starts with {word}, which is not installed on this computer. Reply with the JSON again, the "
+        "line using commands that are."
+    )
+
+    COMMAND_ONE_LINE = "Your line spans several lines. Reply with the JSON again, the line as one line."
+
+    COMMAND_MISSING_FILE = (
+        "Your line names {word}, a file that does not exist. Reply with the JSON again, the line naming the real "
+        "files instead.{paths}"
+    )
+
+    COMMAND_OPEN_READINGS = (
+        "\n\nOpen readings, files on this computer: a request about them (these photos, this file, it) names "
+        "them by these full paths, never by sample or guessed ones:\n{opened}"
+    )
+
     MACOS = "macOS, whose BSD tools have no GNU-only flags such as --block-size or --time-style"
 
     COMMAND_RECALLED = (

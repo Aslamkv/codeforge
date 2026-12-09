@@ -200,7 +200,7 @@ class PlainLine(Checked):
     irreversible = False
 
     def offer(self, shell, channel, chat, proposed):
-        proposed["undo"] = self.undo(proposed["undo"])
+        proposed["undo"] = self.undo(proposed["undo"], proposed["touches"], shell.folder)
         proposed["irreversible"] = self.irreversible
         return self.offered(shell, channel, chat, proposed)
 
@@ -208,16 +208,28 @@ class PlainLine(Checked):
         shell.wait_for_confirm(channel, chat, proposed)
         return shell.proposal(proposed, self.undo_line(proposed))
 
-    def undo(self, undo):
-        return undo if undo == CANT_BE_UNDONE or names_a_command(undo) else ""
+    def undo(self, undo, touches, folder):
+        if undo == CANT_BE_UNDONE:
+            return undo
+        return undo if names_a_command(undo) and not risky_undo(undo, touches, folder) else ""
 
     @staticmethod
     def undo_line(proposed):
         return f"{undo_shown(proposed)}\n"
 
 
+def risky_undo(undo, touches, folder):
+    risk = LineRisk.of(undo, folder)
+    beyond_touches = isinstance(risk, UndoneRisk) and bool(path_words(undo) - set(touches))
+    return isinstance(risk, RootRisk) or beyond_touches
+
+
+def path_words(line):
+    return {word for words in commands(line) for word in words if "/" in word or "*" in word}
+
+
 class ReadOnlyLine(PlainLine):
-    def undo(self, undo):
+    def undo(self, undo, touches, folder):
         return ""
 
     @staticmethod
@@ -241,7 +253,7 @@ class AtOnceReadOnlyLine(AtOnceLine, ReadOnlyLine):
 class UndoneLine(PlainLine):
     irreversible = True
 
-    def undo(self, undo):
+    def undo(self, undo, touches, folder):
         return CANT_BE_UNDONE
 
 
@@ -295,15 +307,15 @@ class Shell:
             )
             + remembered_part(recalled)
             + recalled_tool_rule(recalled)
-            + (f"\n\n{opened}" if opened else "")
+            + (Prompts.COMMAND_OPEN_READINGS.format(opened=opened) if opened else "")
         )
         level = unreviewed_level(latest)
         turns = probed(thread, recalled)
         try:
-            data = self.proposal_answer(channel, message.chat, system, turns, level)
-            if data is None:
-                json_only = {"said": "format", "text": Prompts.COMMAND_JSON_ONLY}
-                data = self.proposal_answer(channel, message.chat, system, [*turns, json_only], level)
+            data = self.readable_answer(channel, message.chat, system, turns, level)
+            retry = retry_turn(data, opened, self.folder)
+            if retry:
+                data = self.proposal_answer(channel, message.chat, system, [*turns, retry], level)
         except OllamaError as exc:
             self.gave_no_line(channel, message.chat)
             return md(t"⚠️ **The model did not answer:** {first_words(exc)}")
@@ -311,7 +323,7 @@ class Shell:
             self.gave_no_line(channel, message.chat)
             return "🤷 **Couldn't read the model's answer:** describe it another way"
         line, does = field(data, "line"), field(data, "does")
-        if not line or "\n" in line or not names_a_command(line):
+        if not usable_line(data):
             self.gave_no_line(channel, message.chat)
             return md(t"🤷 **No command found:** {does or 'describe it another way'}")
         proposed = {
@@ -325,6 +337,14 @@ class Shell:
         }
         known = [item["text"] for item in recalled if item.get("kind") == "tool"]
         return Checked.of(line, self.folder, known).offer(self, channel, message.chat, proposed)
+
+    def readable_answer(self, channel, chat, system, turns, level):
+        data = self.proposal_answer(channel, chat, system, turns, level)
+        if data is not None:
+            return data
+        return self.proposal_answer(
+            channel, chat, system, [*turns, format_turn(Prompts.COMMAND_JSON_ONLY)], level
+        )
 
     def proposal_answer(self, channel, chat, system, turns, level):
         return json_answer(
@@ -457,6 +477,69 @@ def in_shell(shell, line, folder, given=None):
         )
     except OSError as exc:
         return ShellRun("not started", str(exc))
+
+
+PLACEHOLDER_PREFIX = "path/to/"
+OPEN_READING_PATH = re.compile(r"^open: #\d+ .* \([^,()]+, (.+)\)$")
+
+
+def usable_line(data):
+    line = proposed_line(data)
+    return line if line and "\n" not in line and names_a_command(line) else ""
+
+
+def retry_turn(data, opened, folder):
+    line = proposed_line(data)
+    if not line.strip():
+        return None
+    if "\n" in line:
+        return format_turn(Prompts.COMMAND_ONE_LINE)
+    if not names_a_command(line):
+        return format_turn(Prompts.COMMAND_NOT_INSTALLED.format(word=shell_words(line)[0]))
+    if word := placeholder_word(line):
+        return naming_turn(Prompts.COMMAND_PLACEHOLDER_PATH, word, opened)
+    if open_reading_paths(opened) and (word := missing_file(line, touched_paths(data), folder)):
+        return naming_turn(Prompts.COMMAND_MISSING_FILE, word, opened)
+    return None
+
+
+def proposed_line(data):
+    return field(data, "line") if data is not None else ""
+
+
+def missing_file(line, created, folder):
+    named = (word for word in shell_words(line)[1:] if names_a_file(word) and word not in created)
+    return next((word for word in named if not (folder / Path(word).expanduser()).exists()), "")
+
+
+def names_a_file(word):
+    return "://" not in word and Path(word).suffix[1:].isalpha()
+
+
+def placeholder_word(line):
+    return next((word for word in shell_words(line) if word.startswith(PLACEHOLDER_PREFIX)), "")
+
+
+def shell_words(line):
+    try:
+        return shlex.split(line)
+    except ValueError:
+        return line.split()
+
+
+def naming_turn(prompt, word, opened):
+    paths = open_reading_paths(opened)
+    named = Prompts.COMMAND_PLACEHOLDER_OPEN_PATHS.format(paths=", ".join(paths)) if paths else ""
+    return format_turn(prompt.format(word=word, paths=named))
+
+
+def format_turn(text):
+    return {"said": "format", "text": text}
+
+
+def open_reading_paths(opened):
+    found = (OPEN_READING_PATH.match(line) for line in opened.splitlines())
+    return [match[1] for match in found if match]
 
 
 def thread_text(thread):

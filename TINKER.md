@@ -293,7 +293,9 @@ Ask Tinker to do something on this computer, in the conversation or a chat:
 words (`how much space do my photos take?`) goes there too, and so does a message that could be either a
 question or something to run. A program you name that Tinker doesn't know yet is looked up first (its
 `--help`). Each proposal is one command line, shown with what it does, what it touches and how to undo it (a
-line that only looks has nothing to undo). `/confirm` (the "✅ Run" button on Telegram) or a `yes` in words runs
+line that only looks has nothing to undo). Asked about open readings (`collage these photos`), it uses their
+real paths; a line that spans several lines, names a program not installed, a sample path (`path/to/…`) or a
+file that isn't there is asked for once more before you see it. `/confirm` (the "✅ Run" button on Telegram) or a `yes` in words runs
 it, `/cancel` or a `no` drops it; anything else you send either changes the request and gets a new proposal, or
 drops it quietly and is taken as your next request. A read-only line shaped like one that worked before (or one of Tinker's
 starters: free disk space, a folder's size, the biggest files) runs at once. A problem with no clear fix
