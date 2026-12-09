@@ -8,8 +8,8 @@ from tinkerkit.settings import MIN_TRIMMED_PROSE_CHARS
 from tinkerkit.workspace import Toolchain
 
 VAGUE_ROUTE = (
-    "A request too vague to act on, naming no particular file, folder, program or setting, is `none`, "
-    "so Tinker asks what is meant. "
+    "A request too vague to act on, naming no particular file, folder, program or setting, is `/answer`, "
+    "so Tinker asks what is meant."
 )
 
 
@@ -386,80 +386,67 @@ def test_the_phone_style_is_brief_and_the_terminal_style_is_not_a_phone():
 
 
 @pytest.mark.spec("CNV-18")
-def test_the_route_prompt_asks_for_only_the_command_names_or_none():
+def test_the_route_prompt_asks_for_only_the_command_names_or_answer_alone():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/clear — wipe the chat")
-    assert "only the command names, one per line" in route and "`none`" in route
-    assert "how to use one of Tinker's commands is `/help`" in route
-    assert "how to do anything else is `none`" not in route
-    assert "(`/help` for `how do I learn a skill?`)" in route
-    assert route.index("how to use one of Tinker's commands") < route.index("only the command names")
+    assert "Reply with only the command names, one per line, or with `/answer` alone, never both." in route
+    assert "`none`" not in route
 
 
 @pytest.mark.spec("CNV-18")
-def test_the_route_prompt_sends_a_request_naming_nothing_to_act_on_to_none():
+def test_the_route_prompt_sends_doing_on_this_computer_to_its_command_else_instruct():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
+    assert (
+        "If the message asks Tinker to do, make or change something on this computer or with an open reading, "
+        "reply with the command below that does it, else `/instruct`." in route
+    )
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_sends_words_alone_to_answer():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
+    assert (
+        "If it wants only words (knowledge, what an open reading says, how to do something away from this "
+        "computer), reply `/answer`." in route
+    )
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_answers_about_an_open_reading_never_reads_it():
+    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/read — read a file")
+    assert (
+        "An open reading is already read: a question about it, or a summary or explanation of it, is `/answer`, "
+        "never `/read`." in route
+    )
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_sends_a_request_naming_nothing_to_act_on_to_answer():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/fix — repair a build")
     vague = route.index(VAGUE_ROUTE)
-    assert (
-        route.index("`none` is only for wanting words alone") < vague < route.index("only the command names")
-    )
-
-
-@pytest.mark.spec("CNV-18")
-def test_the_route_prompt_sends_doing_and_how_to_on_this_computer_to_instruct():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
-    assert (
-        "Asked to do something on this computer that no command does, or how to do it there (look at, "
-        "list, measure, change, delete or run something in its files, folders or terminal), is `/instruct`"
-        in route
-    )
-    assert (
-        "Tinker's commands that delete touch only Tinker's own records, never the person's files such as "
-        "logs, caches or downloads" in route
-    )
-    assert "a question about what is on this computer is `/instruct`" in route
-    assert route.index("`/instruct`") < route.index("only the command names")
-
-
-@pytest.mark.spec("CNV-18", "LRN")
-def test_the_route_prompt_sends_learning_a_program_here_to_use_it_to_skill_then_instruct():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/skill — learn a tool")
-    assert "A wish to learn a program on this computer and use it is `/skill` then `/instruct`" in route
-    assert "`/learn` studies a topic, never a tool on this computer" in route
-    assert "(`/skill` then `/instruct` for `learn mgen on this computer and make an image with it`)" in route
-    assert route.index("`/skill` then `/instruct`") < route.index("only the command names")
-
-
-@pytest.mark.spec("CNV-18")
-def test_the_route_prompt_never_asks_and_sends_unsure_to_instruct():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
-    assert "`ask`" not in route
-    assert "(`/instruct` for `my downloads folder is a mess`)" in route
-    assert "a message unsure between running something and answering" in route
-
-
-@pytest.mark.spec("CNV-18")
-def test_the_route_prompt_keeps_none_for_words_alone():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
-    assert "`none` is only for wanting words alone, such as knowledge " in route
-    assert "or how to do something away from this computer" in route
-    assert "(`none` for `how do I fold a fitted sheet?`)" in route
-    assert "or `none` when no command does it" not in route
-
-
-@pytest.mark.spec("CNV-18")
-def test_the_route_prompt_sends_a_knowledge_question_to_none_never_knowledge():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — browse what Tinker learned")
-    assert (
-        "(`none` for `what is a black hole?`, never `/knowledge`, which browses what Tinker learned)" in route
-    )
+    assert route.index("reply `/answer`") < vague < route.index("only the command names")
 
 
 @pytest.mark.spec("CNV-18")
 def test_the_route_prompt_puts_the_rules_before_the_command_index():
     route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/clear — wipe the chat")
-    assert route.startswith("You pick which of Tinker's commands do what the person asks. ")
+    assert route.startswith("You pick which of Tinker's commands do what the person asks.\n")
     assert route.endswith("\nThe commands, each with what it is for:\n/clear — wipe the chat")
     assert route.index("only the command names") < route.index("/clear — wipe the chat")
+
+
+READING_EXAMPLE = 'With a reading open, "make a collage of these" is `/instruct`.\n'
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_reading_route_prompt_puts_its_example_right_before_the_reply_rule():
+    route = Prompts.CHAT_ROUTE_READING_SYSTEM.format(index="/instruct — do it")
+    assert READING_EXAMPLE + "Reply with only the command names" in route
+    assert route.replace(READING_EXAMPLE, "") == Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
+
+
+@pytest.mark.spec("CNV-18")
+def test_the_route_prompt_outside_a_reading_has_no_reading_example():
+    assert "collage" not in Prompts.CHAT_ROUTE_SYSTEM.format(index="/instruct — do it")
 
 
 @pytest.mark.spec("CNV-18", "RVW-3")
@@ -502,19 +489,6 @@ def test_the_fill_prompt_asks_for_only_the_check_line_when_asked_what_a_system_c
     assert "only that check's line" in fill and "`/system battery`" in fill and "am I charged?" in fill
 
 
-@pytest.mark.spec("CNV-18", "SYS-1")
-def test_the_route_prompt_keeps_ram_for_system_ram():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — ask\n/system — checks")
-    assert "`knowledge`" not in route and "A question about RAM alone is `/system ram`." in route
-
-
-@pytest.mark.spec("CNV-18")
-def test_the_route_prompt_replies_none_alone():
-    route = Prompts.CHAT_ROUTE_SYSTEM.format(index="/knowledge — ask\n/system — checks")
-    assert "Reply with only the command names, one per line, or with `none` alone, never both." in route
-    assert "or `none`." not in route
-
-
 @pytest.mark.spec("INS-2")
 def test_the_follow_up_prompt_names_the_waiting_line_and_what_it_does():
     follow_up = Prompts.FOLLOW_UP_SYSTEM.format(line="ls *.pdf", does="lists the pdfs")
@@ -542,7 +516,7 @@ def test_the_fill_prompt_acts_with_options_filled_and_never_invents_required_wor
 @pytest.mark.spec("CNV-18", "SKL-6")
 def test_the_fill_prompt_quotes_every_several_word_slot_value():
     fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen {prompt}", state="")
-    assert "and a value of several words is quoted." in fill
+    assert "and a value of several words is quoted;" in fill
     assert "not its last" not in fill
 
 
@@ -550,8 +524,33 @@ def test_the_fill_prompt_quotes_every_several_word_slot_value():
 def test_the_fill_prompt_gives_one_value_for_each_slot_in_order_the_unsaid_ones_their_samples():
     fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen {prompt} {image}", state="")
     assert (
-        "a skill's line gives one value for each of its slots, in the slots' order, "
+        "and gives one value for each of its slots, in the slots' order, "
         "a slot their words do not fill taking its sample"
+    ) in fill
+
+
+@pytest.mark.spec("CNV-18", "SKL-1")
+def test_the_fill_prompt_names_the_fitting_form_or_learns_one_when_none_fits():
+    fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen:1 {prompt}", state="")
+    assert "a skill's line names the form that does what they ask (`/skill NAME:N`)" in fill
+    assert (
+        "when no form of the skill can take what they give or ask for (images for a form whose only slot "
+        "is a prompt), reply with only `/skill learn NAME PURPOSE`, PURPOSE what they need of it"
+    ) in fill
+
+
+@pytest.mark.spec("CNV-18", "SKL-1")
+def test_the_fill_prompt_checks_the_forms_first_and_shows_a_learn_for_a_missing_input():
+    fill = Prompts.CHAT_FILL_SYSTEM.format(commands="/skill mgen:1 {prompt}", state="")
+    assert (
+        "/skill mgen:1 {prompt}\n"
+        "First check the forms: when what they give or point at (images, photos, files) fits no slot of any "
+        "form, the whole reply is `/skill learn NAME PURPOSE`, with no `/skill NAME` line.\n"
+    ) in fill
+    assert (
+        '`/skill learn mgen "combine images into a collage"` as the whole reply, with no `/skill mgen` line, '
+        'for "use mgen to make a collage of these" when no form of mgen takes images, '
+        '`/skill mgen:1 "a shark"` for'
     ) in fill
 
 
@@ -563,7 +562,7 @@ def test_the_fill_prompt_shows_a_skill_learned_and_a_skill_used_as_separate_exam
         '"I have an alias mgen, use it to generate images from now on"'
     ) in fill
     assert (
-        '`/skill mgen "a shark"` for "generate an image of a shark" once mgen is a skill '
+        '`/skill mgen:1 "a shark"` for "generate an image of a shark" once mgen is a skill '
         "(two separate examples, never one reply of both lines), "
         '`/help skill` for "how do I learn a skill?"'
     ) in fill

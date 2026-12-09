@@ -16,6 +16,7 @@ from tinkerkit.memory.routes import (
     mask,
     show_routes,
     slotted,
+    with_readings,
 )
 from tinkerkit.ranking import Retriever
 from tinkerkit.settings import EVENTS_KEPT_PER_ITEM, Home
@@ -291,6 +292,80 @@ def test_a_line_slot_with_no_value_or_no_words_is_a_miss(home_store):
 
     assert Routes().match("stop", KNOWN) is None
     assert Routes().match("please", KNOWN) is None
+
+
+ALBUM = {**KNOWN, "READING": ["/reading/a.png", "/reading/b.png"]}
+OTHER_ALBUM = {**KNOWN, "READING": ["/reading/c.png", "/reading/d.png"]}
+COLLAGE = "/skill mgen:2 /reading/a.png /reading/b.png"
+
+
+@pytest.mark.spec("RTE-2")
+def test_with_readings_puts_one_reading_slot_after_the_words_for_each_open_reading():
+    masked = with_readings(mask("make a collage of these", ALBUM), ALBUM)
+
+    assert masked.pattern == "make collage of these READING READING"
+    assert masked.values == {"READING": ["/reading/a.png", "/reading/b.png"]}
+    assert slotted(COLLAGE, masked.values) == "/skill mgen:2 READING READING"
+    assert with_readings(mask("show jobs", KNOWN), KNOWN) == mask("show jobs", KNOWN)
+
+
+@pytest.mark.spec("RTE-2", "RTE-7")
+def test_a_yes_to_a_line_with_the_readings_paths_learns_their_slots(home_store):
+    heard = RouteFeedback(Routes(), lambda chat: ALBUM, lambda line: False)
+    heard.routed("chat", "make a collage of these", COLLAGE, None, NOW)
+    heard.answered("chat", True, NOW)
+
+    added = Routes().find("make collage of these READING READING")
+    assert added["line"] == "/skill mgen:2 READING READING"
+
+
+@pytest.mark.spec("RTE-7")
+def test_a_withdrawn_line_is_neither_taught_nor_retired(home_store):
+    heard = RouteFeedback(Routes(), lambda chat: KNOWN, lambda line: False)
+    heard.routed("chat", "learn mgen and draw it", "/skill learn mgen", None, NOW)
+    heard.withdrawn("chat")
+    heard.answered("chat", True, NOW)
+    heard.used("chat", "/skill learn mgen", NOW)
+
+    assert Routes().all() == []
+
+
+@pytest.mark.spec("RTE-2", "RTE-7")
+def test_a_used_line_with_the_readings_paths_learns_their_slots(home_store):
+    heard = RouteFeedback(Routes(), lambda chat: ALBUM, lambda line: False)
+    heard.routed("chat", "make a collage of these", COLLAGE, None, NOW)
+    heard.used("chat", "/skill other", NOW)
+    assert Routes().all() == []
+    heard.used("chat", COLLAGE, NOW)
+
+    added = Routes().find("make collage of these READING READING")
+    assert (added["line"], added["source"]) == ("/skill mgen:2 READING READING", "model")
+
+
+@pytest.mark.spec("RTE-2", "RTE-7")
+def test_a_line_without_a_readings_path_learns_no_reading_slots(home_store):
+    heard = RouteFeedback(Routes(), lambda chat: ALBUM, lambda line: False)
+    heard.routed("chat", "stop #4", "/stop #4", None, NOW)
+    heard.answered("chat", True, NOW)
+
+    assert Routes().find("stop JOB")["line"] == "/stop JOB"
+
+
+@pytest.mark.spec("RTE-4")
+def test_a_reading_route_matches_with_the_open_readings_and_misses_without_them(home_store):
+    Routes().seed([("make collage of these READING READING", "/skill mgen:2 READING READING")], NOW)
+
+    matched = Routes().match("Make a collage of these", OTHER_ALBUM)
+    assert matched.line == "/skill mgen:2 /reading/c.png /reading/d.png"
+    assert Routes().match("make collage of these", KNOWN) is None
+    assert Routes().match("make a collage of these please", OTHER_ALBUM).line == matched.line
+
+
+@pytest.mark.spec("RTE-4")
+def test_an_ordinary_route_matches_inside_readings(home_store):
+    Routes().seed([("stop JOB", "/stop JOB")], NOW)
+
+    assert Routes().match("stop #4", ALBUM).line == "/stop #4"
 
 
 @pytest.mark.spec("RTE-7")

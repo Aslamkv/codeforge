@@ -510,13 +510,14 @@ model that sees, as is a picture. A recording is turned into text by a model tha
 converts it (Tinker tells you the install command when it is missing, and offers a model that hears when you
 have none). A file it cannot read is kept anyway, and Tinker says why.
 
-In a chat, keeping a file takes you inside it: every message is answered from it, until `/leave`, entering
-another, or deleting it. The prompt shows `📕 #1 Title ›` while inside, and on Telegram each answer has a
+In a chat, keeping a file takes you inside it until `/leave`, entering another, or deleting it. While inside,
+the open readings are what "this" and "these" mean: a question about them is answered from their passages, and
+work on them ("make a collage of these") goes to a skill or a command that gets their paths. The prompt shows `📕 #1 Title ›` while inside, and on Telegram each answer has a
 "📕 Leave #1" button. `/read #1` goes back inside. On a terminal, drop a file to keep it; a path followed by a
 question keeps it and answers. On Telegram, send a document, photo, voice note or audio, with the question as its
 caption. Several photos sent together (an album) become one reading each, and the chat goes inside all of
 them at once: the prompt names each (`📕 #1 A · #2 B ›`), `/read list` marks each `← inside`, and a question is
-answered from all of them together. Telegram lets a bot download files of up to 20 MB, so send a link for a bigger one. A share link (Google
+answered from all of them together, or work is done on all of them. Telegram lets a bot download files of up to 20 MB, so send a link for a bigger one. A share link (Google
 Drive, Dropbox, iCloud) must be its download link (Dropbox's ends in `?dl=1`).
 
 Learning is a [job](#jobs-) with its own job number (`tinker jobs` shows it, apart from the reading number): it
@@ -562,12 +563,17 @@ Turn a command of yours (an alias, a shell function, a program) into a skill Tin
 for itself how the command works (your shell, the program behind it, its `--help`), writes one fixed command
 line with slots for what changes, and tries it once on a sample in a folder of its own. The trial never deletes:
 an `rm` becomes `trash` first, and a line that would still do something irreversible, or needs root, is not
-learned. A trial that fails saves nothing and shows what the command printed. With fewer words than slots, the
-words fill the last slots and the first ones keep their samples:
+learned. A trial that fails is shown to the model, which drafts again (twice at most), and a learn that
+still fails saves nothing and shows what the command printed. A skill keeps several forms, one per purpose:
+learning it again for another purpose adds a form, and `--files` hands it files to try that form on (a chat
+passes the open readings this way). With fewer words than slots, the words fill the last slots and the first
+ones keep their samples:
 
 ```sh
 tinker skill learn mgen "generate an image from text"   # the purpose is optional
-tinker skill mgen a shark      # the words fill the slots in order, the last slot takes the rest
+tinker skill learn mgen "make a collage" --files a.jpg b.jpg   # a second form, tried on these files
+tinker skill mgen a shark      # the words fill form 1's slots in order, the last slot takes the rest
+tinker skill mgen:2 a.jpg b.jpg a beach collage   # form 2
 tinker skill list              # the skills it knows
 tinker skill forget mgen       # asks first
 ```

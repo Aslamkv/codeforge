@@ -410,7 +410,13 @@ class Cli:
             )
         for option in found.options:
             if option.metavar:
-                parser.add_argument(option.flag, dest=option.dest, metavar=option.metavar, help=option.help)
+                parser.add_argument(
+                    option.flag,
+                    dest=option.dest,
+                    metavar=option.metavar,
+                    nargs=option.nargs,
+                    help=option.help,
+                )
             else:
                 parser.add_argument(option.flag, dest=option.dest, action="store_true", help=option.help)
         return parser
@@ -452,7 +458,7 @@ class Cli:
             case "dream":
                 return Cli.dream_words(given.words, parser)
             case "skill":
-                return Cli.skill_words(given.words, parser)
+                return Cli.skill_words(Cli.with_files(given), parser)
             case "ask" | "teach" | "research" | "exercise":
                 return Cli.non_empty(" ".join(given.words), command, parser)
             case "config":
@@ -581,10 +587,19 @@ class Cli:
         if words == ["list"] or (len(words) == 2 and words[0] == "forget"):
             return words
         if len(words) >= 2 and words[0] == "learn":
-            return [*words[:2], " ".join(words[2:]).strip(" \"'“”")]
+            return [*words[:2], *Cli.purpose_and_files(words[2:])]
         if words[0] not in ("learn", "list", "forget"):
             return words
-        parser.error("use tinker skill learn NAME [PURPOSE] | list | forget NAME")
+        parser.error("use tinker skill learn NAME [PURPOSE] [--files PATH...] | list | forget NAME")
+
+    @staticmethod
+    def with_files(given):
+        return [*given.words, "--files", *given.files] if given.files else given.words
+
+    @staticmethod
+    def purpose_and_files(words):
+        cut = words.index("--files") if "--files" in words else len(words)
+        return [" ".join(words[:cut]).strip(" \"'“”"), *words[cut + 1 :]]
 
     @staticmethod
     def lists_readings(words):

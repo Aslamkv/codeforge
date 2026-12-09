@@ -1109,12 +1109,27 @@ def test_skill_learn_without_purpose_learns_with_an_empty_purpose(home_store, mo
     assert seen == [(False, ["skill", "learn", "thumbs", ""])]
 
 
+@pytest.mark.spec("SKL-2", "SKL-5")
+def test_skill_learn_with_files_passes_each_path_after_the_purpose(home_store, monkeypatch):
+    seen = []
+    monkeypatch.setattr(skills.Skills, "handle", lambda self, words, voice: seen.append(words))
+    Commands(parse("skill", "learn", "thumbs", "make", "small", "--files", "a.png", "b c.png")).run()
+    Commands(parse("skill", "learn", "thumbs", "--files", "a.png")).run()
+    assert seen == [
+        ["skill", "learn", "thumbs", "make small", "a.png", "b c.png"],
+        ["skill", "learn", "thumbs", "", "a.png"],
+    ]
+
+
 @pytest.mark.spec("SKL-8")
 def test_skill_refuses_words_it_cannot_read(home_store, capsys):
     for wrong in (["learn"], ["forget"], ["list", "now"], ["forget", "a", "b"]):
         with pytest.raises(SystemExit):
             parse("skill", *wrong)
-        assert "tinker skill learn NAME [PURPOSE] | list | forget NAME" in capsys.readouterr().err
+        assert (
+            "tinker skill learn NAME [PURPOSE] [--files PATH...] | list | forget NAME"
+            in capsys.readouterr().err
+        )
 
 
 @pytest.mark.spec("CLI-9", "PLN-8")

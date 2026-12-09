@@ -253,13 +253,15 @@ class Shell:
         self.shell = self.LOGIN_SHELL
         self.starting = None
 
-    def name(self, channel, message, now, thread):
+    def name(self, channel, message, now, thread, opened=""):
         self.questions.ask(channel, message.chat, Question(naming=True))
         self.talk.answer(
             channel,
             message,
             now,
-            write=lambda *asked: InstructionReply(self.propose(*asked, thread)),
+            write=lambda channel, message, state, tokens: InstructionReply(
+                self.propose(channel, message, opened, tokens, thread)
+            ),
             on_shown=lambda ids: self.proposal_shown(channel, message.chat, ids),
             keep=self.keep_episode,
         )
@@ -281,7 +283,7 @@ class Shell:
     def offer_run(self, channel, chat, ids):
         pass
 
-    def propose(self, channel, message, state, tokens, thread):
+    def propose(self, channel, message, opened, tokens, thread):
         if not Models.quick():
             self.gave_no_line(channel, message.chat)
             return "⚠️ **No model is in use yet:** `tinker model NAME` picks one."
@@ -293,6 +295,7 @@ class Shell:
             )
             + remembered_part(recalled)
             + recalled_tool_rule(recalled)
+            + (f"\n\n{opened}" if opened else "")
         )
         level = unreviewed_level(latest)
         turns = probed(thread, recalled)

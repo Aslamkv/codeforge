@@ -220,6 +220,16 @@ def test_a_question_inside_a_reading_is_answered_from_its_passages(tmp_path, hom
     assert "Who the person is" not in system["content"]
 
 
+@pytest.mark.spec("CNV-18", "CNV-25")
+def test_open_readings_are_named_with_their_kind_and_kept_file_else_source(tmp_path, home_store):
+    kept(craft(tmp_path))
+    entry = Readings.get(1)
+    file = settings.Home.reading_file(entry["file"])
+    assert shelf.Shelf.opened([1]) == f"open: #1 {entry['title']} ({entry['kind']}, {file})"
+    Readings.save(dict(entry, file=None))
+    assert shelf.Shelf.opened([1]) == f"open: #1 {entry['title']} ({entry['kind']}, {entry['source']})"
+
+
 @pytest.mark.spec("REM-16")
 def test_a_question_inside_a_reading_gets_the_persons_traits(tmp_path, home_store, monkeypatch):
     from tinkerkit.memory.memories import Traits

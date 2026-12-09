@@ -13,8 +13,8 @@ MENU_ROWS = 8
 
 
 class Option:
-    def __init__(self, flag, dest, metavar, help):
-        self.flag, self.dest, self.metavar, self.help = flag, dest, metavar, help
+    def __init__(self, flag, dest, metavar, help, nargs=None):
+        self.flag, self.dest, self.metavar, self.help, self.nargs = flag, dest, metavar, help, nargs
 
 
 OPTIONS = frozendict(
@@ -37,6 +37,7 @@ OPTIONS = frozendict(
         "workdir": Option("--workdir", "workdir", "DIR", "the project folder, if not this one"),
         "yes": Option("--yes", "yes", None, "delete without asking"),
         "calls": Option("--calls", "calls", None, "the model calls, instead of what was printed"),
+        "files": Option("--files", "files", "PATH", "files at hand the skill works on", nargs="+"),
     }
 )
 
@@ -562,7 +563,7 @@ COMMANDS = [
     Command(
         "skill",
         "Learn",
-        "skill learn NAME [PURPOSE] | list | forget NAME",
+        "skill learn NAME [PURPOSE] [--files PATH...] | list | forget NAME",
         "learn a shell command, alias, script or program as a skill, and list or forget the skills",
         "Turn a command you use (taught to Tinker, known to your shell or a program on PATH) into a skill: skill "
         "learn NAME [PURPOSE] finds out how it is used, drafts a command with slots for what changes, frees the "
@@ -574,7 +575,7 @@ COMMANDS = [
         actions=[Action("glance", "list"), Action("glance", "forget", deletes=True)],
         chat=True,
         words=True,
-        options=("yes",),
+        options=("yes", "files"),
         arguments=[
             Argument(
                 "words",
@@ -585,7 +586,7 @@ COMMANDS = [
         ],
         example='skill learn thumbs "make a thumbnail"',
         rows=[
-            ("skill learn NAME [PURPOSE]", "learn a command as a skill and try it once"),
+            ("skill learn NAME [PURPOSE] [--files PATH...]", "learn a command as a skill and try it once"),
             ("skill list", "each skill with its purpose, state, slots and uses"),
             ("skill forget NAME [--yes]", "delete one skill"),
         ],

@@ -18,7 +18,8 @@ SAID_FILLER = tuple(
     "the my please can could would you tinker a an me now just show see view display what is it s usage".split()
 )
 NAMED_SLOTS = ("MODEL", "SKILL", "CHANNEL")
-SLOTS = ("JOB", "PROJECT", "PATH", "URL", *NAMED_SLOTS)
+READING = "READING"
+SLOTS = ("JOB", "PROJECT", "PATH", "URL", *NAMED_SLOTS, READING)
 TRAILING_PUNCTUATION = ".,!?;:)'\""
 INSTRUCT = "/instruct"
 CANCEL = "/cancel"
@@ -53,6 +54,25 @@ def mask(text, known):
         else:
             words.extend(plain_words(token))
     return Masked(tuple(words), values)
+
+
+def with_readings(masked, known):
+    paths = list(known.get(READING, ()))
+    if not paths:
+        return masked
+    return Masked(masked.words + (READING,) * len(paths), masked.values | {READING: paths})
+
+
+def reads(pattern):
+    return READING in pattern.split()
+
+
+class SeenMessage(NamedTuple):
+    plain: Masked
+    read: Masked
+
+    def by(self, route):
+        return self.read if reads(route["pattern"]) else self.plain
 
 
 def slot_of(token, known):
@@ -223,14 +243,19 @@ class Routes:
                 taken.add(pattern)
 
     def match(self, text, known):
-        masked = mask(text, known)
-        pattern = masked.pattern
-        route = (self.find(pattern) or self.most_alike(pattern)) if pattern else None
-        line = filled(route["line"], masked.values) if route else None
+        plain = mask(text, known)
+        seen = SeenMessage(plain, with_readings(plain, known))
+        route = (self.found_exactly(seen) or self.most_alike(seen)) if plain.pattern else None
+        line = filled(route["line"], seen.by(route).values) if route else None
         return Matched(route, line) if line else None
 
-    def most_alike(self, pattern):
-        scored = [(content_likeness(pattern, route["pattern"]), route) for route in self.living()]
+    def found_exactly(self, seen):
+        return next((route for route in self.living() if route["pattern"] == seen.by(route).pattern), None)
+
+    def most_alike(self, seen):
+        scored = [
+            (content_likeness(seen.by(route).pattern, route["pattern"]), route) for route in self.living()
+        ]
         best = max((score for score, _ in scored), default=0)
         tied = [route for score, route in scored if score == best]
         sure = same_words(best) and len({route["line"] for route in tied}) == 1
@@ -273,14 +298,16 @@ class RouteFeedback:
         self.last = {}
 
     def routed(self, chat, text, line, route, now):
-        masked = mask(text, self.known(chat))
-        pattern = masked.pattern
-        if not pattern:
+        known = self.known(chat)
+        plain = mask(text, known)
+        if not plain.pattern:
             return
         line = NO_ACTION if self.asks(line) else line
+        read = with_readings(plain, known)
+        masked = read if reads(slotted(line, read.values)) else plain
         confirmed = bool(route) and route["status"] == "confirmed"
         self.last[chat] = Routed(
-            pattern,
+            masked.pattern,
             slotted(line, masked.values),
             masked.values,
             route and route["id"],
@@ -323,7 +350,14 @@ class RouteFeedback:
             self.exited_nonzero(chat, now)
 
     def ran(self, chat, line, now):
-        if not self.last_route_is(chat, line) or not instructs(line):
+        if instructs(line):
+            self.used(chat, line, now)
+
+    def withdrawn(self, chat):
+        self.last.pop(chat, None)
+
+    def used(self, chat, line, now):
+        if not self.last_route_is(chat, line):
             return
         last = self.last.pop(chat)
         self.routes.apply(self.agreed(last), now)

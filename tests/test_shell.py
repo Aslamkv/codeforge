@@ -329,6 +329,27 @@ def test_a_proposed_command_names_the_system_and_its_tools(measured_model, fake_
     assert system_name("Darwin") == Prompts.MACOS and system_name("Linux") == "Linux"
 
 
+OPEN_LINE = "open: #3 Small Craft (book, /reading/craft.md)"
+
+
+@pytest.mark.spec("CNV-25")
+def test_a_proposed_command_inside_a_reading_ends_its_prompt_with_the_open_line(
+    measured_model, fake_ollama, tmp_path
+):
+    shell = Shell(Talk("cmds"), tmp_path, Questions())
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
+    shell.propose(Recorder(), Message("1", "collage these"), OPEN_LINE, 300, asked("collage these"))
+    assert fake_ollama.calls[-1]["messages"][0]["content"].endswith("\n\n" + OPEN_LINE)
+
+
+@pytest.mark.spec("CNV-25")
+def test_a_proposed_command_outside_a_reading_names_no_open_reading(measured_model, fake_ollama, tmp_path):
+    shell = Shell(Talk("cmds"), tmp_path, Questions())
+    fake_ollama.reply('{"line": "ls", "does": "lists"}')
+    shell.propose(Recorder(), Message("1", "list files"), "", 300, asked("list files"))
+    assert "open:" not in fake_ollama.calls[-1]["messages"][0]["content"]
+
+
 REMEMBERED_REPLY = (
     '💭 From memory (you asked "x" on 2026-01-01):\nThe answer.\nMore of it.\n_`/fresh` asks again._'
 )

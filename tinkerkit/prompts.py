@@ -523,8 +523,12 @@ class Prompts:
         "To remove files the line uses `trash`, never `rm`. Leave out the optional arguments the purpose does "
         'not need, a mode or option with a default among them, and write no empty argument (`""`). '
         "Give each slot a sample value fit for a first trial, which runs in an empty folder of its "
-        "own: no sample names a file that must already be there. The "
+        "own: no sample names a file that must already be there but a file at hand (a `File at hand:` "
+        "line), which may be one. The "
         'output is "files" when the line writes files, "text" when its result is what it prints. '
+        "Each `Forms:` line is a form the command already has, its template and purpose: call the command "
+        "the same way where you can, but build a new form from the help for what the purpose needs, never "
+        "repeat a form. "
         "Reply with JSON only: "
         '{"template": "...", "slots": [{"name": "...", "sample": "..."}], "output": "files" or "text"}.'
     )
@@ -1181,26 +1185,27 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
 
     CHAT_SYSTEM = CHAT_TALK + INSTRUCT_POINTER + "{state}"
 
-    CHAT_ROUTE_SYSTEM = (
-        "You pick which of Tinker's commands do what the person asks. "
-        "Asked how to use one of Tinker's commands is `/help` (`/help` for `how do I learn a skill?`). "
-        "Asked to do something on this computer that no command does, or how to do it there (look at, "
-        "list, measure, change, delete or run something in its files, folders or terminal), is `/instruct`, "
-        "since Tinker's commands that delete touch only Tinker's own records, never the person's files such as "
-        "logs, caches or downloads; "
-        "a question about what is on this computer is `/instruct`, and so is a problem stated with no "
-        "request (`/instruct` for `my downloads folder is a mess`) and a message unsure between running "
-        "something and answering. A wish to learn a program on this computer and use it is `/skill` then "
-        "`/instruct` (`/skill` then `/instruct` for `learn mgen on this computer and make an image with it`); "
-        "`/learn` studies a topic, never a tool on this computer. `none` is only for wanting words alone, such as knowledge (`none` for "
-        "`what is a black hole?`, never `/knowledge`, which browses what Tinker learned) or how to do "
-        "something away from this computer (`none` for `how do I fold a fitted sheet?`). "
-        "A request too vague to act on, naming no particular file, folder, program or setting, is `none`, "
-        "so Tinker asks what is meant. "
-        "A question about RAM alone is `/system ram`. "
-        "Reply with only the command names, one per line, or with `none` alone, never both."
-        "\nThe commands, each with what it is for:\n{index}"
+    CHAT_ROUTE_RULES = (
+        "You pick which of Tinker's commands do what the person asks.\n"
+        "If the message asks Tinker to do, make or change something on this computer or with an open reading, "
+        "reply with the command below that does it, else `/instruct`.\n"
+        "If it wants only words (knowledge, what an open reading says, how to do something away from this "
+        "computer), reply `/answer`.\n"
+        "An open reading is already read: a question about it, or a summary or explanation of it, is `/answer`, "
+        "never `/read`. A request too vague to act on, naming no particular file, folder, program or setting, "
+        "is `/answer`, so Tinker asks what is meant.\n"
     )
+
+    CHAT_ROUTE_READING_EXAMPLE = 'With a reading open, "make a collage of these" is `/instruct`.\n'
+
+    CHAT_ROUTE_REPLY = (
+        "Reply with only the command names, one per line, or with `/answer` alone, never both.\n"
+        "The commands, each with what it is for:\n{index}"
+    )
+
+    CHAT_ROUTE_SYSTEM = CHAT_ROUTE_RULES + CHAT_ROUTE_REPLY
+
+    CHAT_ROUTE_READING_SYSTEM = CHAT_ROUTE_RULES + CHAT_ROUTE_READING_EXAMPLE + CHAT_ROUTE_REPLY
 
     TRAITS = "Who the person is and how they want you to be"
     REMEMBERED = "What you remember"
@@ -1411,6 +1416,8 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
     CHAT_FILL_SYSTEM = (
         "You are Tinker. The person asked for what these commands do, with their arguments and (options):\n"
         "{commands}\n"
+        "First check the forms: when what they give or point at (images, photos, files) fits no slot of any form, "
+        "the whole reply is `/skill learn NAME PURPOSE`, with no `/skill NAME` line.\n"
         "Reply with only the command lines and nothing else, options filled from their words "
         '(`/clear chat` for "wipe the chat", `/channel add --kind telegram --name jarvis` for "add a '
         'telegram channel called jarvis"); leave out words a command needs that they did not give, and '
@@ -1419,11 +1426,16 @@ Reply with ONLY JSON: {"claims":[{"claim":1,"verdict":"holds","why":"one short s
         'check tells, reply with only that check\'s line (`/system battery` for "am I charged?"); when '
         "they ask for several, reply with one command per line (`/system time` then `/system date` for "
         '"time and date"), never joined by words; `/skill learn mgen "generate an image from text"` alone '
-        'for "I have an alias mgen, use it to generate images from now on", `/skill mgen "a shark"` for '
+        'for "I have an alias mgen, use it to generate images from now on", '
+        '`/skill learn mgen "combine images into a collage"` as the whole reply, with no `/skill mgen` line, for '
+        '"use mgen to make a collage of these" when no form of mgen takes images, '
+        '`/skill mgen:1 "a shark"` for '
         '"generate an image of a shark" once mgen is a skill (two separate examples, never one reply of '
-        'both lines), `/help skill` for "how do I learn a skill?"; a skill\'s line gives one value for each '
-        "of its slots, in the slots' order, a slot their words do not fill taking its sample, and a value of "
-        "several words is quoted.{state}"
+        'both lines), `/help skill` for "how do I learn a skill?"; a skill\'s line names the form that does '
+        "what they ask (`/skill NAME:N`) and gives one value for each of its slots, in the slots' order, "
+        "a slot their words do not fill taking its sample, and a value of several words is quoted; when no "
+        "form of the skill can take what they give or ask for (images for a form whose only slot is a "
+        "prompt), reply with only `/skill learn NAME PURPOSE`, PURPOSE what they need of it.{state}"
     )
 
     COMMAND_SYSTEM = (

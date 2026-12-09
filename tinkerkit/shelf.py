@@ -486,6 +486,24 @@ class Shelf(Subsystem):
     def answered(numbers, text):
         return answered_inside(numbers, text)
 
+    @staticmethod
+    def opened(numbers):
+        entries = (Readings.get(number) for number in numbers)
+        return "\n".join(open_line(entry) for entry in entries if entry)
+
+    @staticmethod
+    def reading_paths(numbers):
+        entries = (Readings.get(number) for number in numbers)
+        return [str(reading_path(entry)) for entry in entries if entry]
+
+
+def open_line(entry):
+    return f"open: #{entry['number']} {entry['title']} ({kind_of(entry)}, {reading_path(entry)})"
+
+
+def reading_path(entry):
+    return Home.reading_file(entry["file"]) if entry.get("file") else entry["source"]
+
 
 def sources(words):
     return words if all(map(is_source, words)) else [" ".join(words)]

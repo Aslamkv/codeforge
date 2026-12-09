@@ -31,6 +31,7 @@ SKILL_UNREADABLE = "The model's reply for the skill could not be read"
 SLOT_RE = re.compile(r"\{(\w+)\}")
 DOLLAR_SLOT_RE = re.compile(r'(?P<quote>")?\$(?P<brace>\{)?(?P<name>\w+)(?(brace)\})(?(quote)")')
 QUOTED_SLOT_RE = re.compile(r"""(?P<quote>["'])\{(?P<name>\w+)\}(?P=quote)""")
+JSON_BLOCK_RE = re.compile(r"(?:(?:`{3,}|~{3,})[\w+#.-]*\s*)?\{.*\}(?:\s*(?:`{3,}|~{3,}))?", re.S)
 RM_RE = re.compile(
     r"(?P<lead>(?:^|[;&|(\n]|\s-exec(?:dir)?\s)\s*(?:(?:sudo|doas)\s+)?)(?:[\w./~-]*/)?rm(?:\s+-\S*)*(?=\s|$)"
 )
@@ -38,9 +39,7 @@ NO_SKILLS = "No skills yet: tinker skill learn NAME [PURPOSE] learns one."
 
 
 @dataclass
-class Skill:
-    name: str
-    command: str
+class Form:
     template: str
     slots: list
     purpose: str
@@ -48,13 +47,6 @@ class Skill:
     peak_memory: int
     state: str = "candidate"
     uses: list = field(default_factory=list)
-
-    @classmethod
-    def from_dict(cls, record):
-        return cls(**record)
-
-    def to_dict(self):
-        return asdict(self)
 
     def used(self, values, ok):
         self.uses.append({"when": now_text(), "values": dict(values), "ok": ok})
@@ -80,9 +72,52 @@ class Skill:
     def trash_instead_of_rm(self):
         self.template = RM_RE.sub(lambda found: f"{found['lead']}trash", self.template)
 
-    def glance(self):
+    def glance(self, name):
         slots = f"slots {', '.join(slot['name'] for slot in self.slots)}" if self.slots else "no slots"
-        return f"{self.name} — {self.purpose or 'no purpose given'} ({self.state}, {slots}; {len(self.uses)} uses)"
+        return f"{name} — {self.purpose or 'no purpose given'} ({self.state}, {slots}; {len(self.uses)} uses)"
+
+
+@dataclass
+class Skill:
+    name: str
+    command: str
+    forms: list
+
+    @classmethod
+    def from_dict(cls, record):
+        if "forms" not in record:
+            return cls.from_one_template(record)
+        return cls(record["name"], record["command"], [Form(**form) for form in record["forms"]])
+
+    @classmethod
+    def from_one_template(cls, record):
+        name, command, form = record["name"], record["command"], dict(record)
+        del form["name"], form["command"]
+        return cls(name, command, [Form(**form)])
+
+    def to_dict(self):
+        return asdict(self)
+
+    def form(self, number):
+        return self.forms[number - 1] if 1 <= number <= len(self.forms) else None
+
+    def with_form(self, form):
+        if not form.purpose:
+            return Skill(self.name, self.command, [form])
+        if all(kept.purpose != form.purpose for kept in self.forms):
+            return Skill(self.name, self.command, [*self.forms, form])
+        return Skill(
+            self.name, self.command, [form if kept.purpose == form.purpose else kept for kept in self.forms]
+        )
+
+    def forms_lines(self):
+        return [f"Forms: {form.template} — {form.purpose}" for form in self.forms]
+
+    def purposes(self):
+        return "; ".join(form.purpose for form in self.forms)
+
+    def glances(self):
+        return [form.glance(f"{self.name}:{number}") for number, form in enumerate(self.forms, 1)]
 
 
 def show_list():
@@ -90,35 +125,41 @@ def show_list():
     if not learned:
         say.text(NO_SKILLS)
     for skill in learned:
-        say.text(skill.glance())
+        for glance in skill.glances():
+            say.text(glance)
 
 
 def known_skill(name):
-    skill = Skills.get(name)
+    skill_name, _, form_number = name.partition(":")
+    skill = Skills.get(skill_name)
     if skill is None:
-        glances = [skill.glance() for skill in Skills.all()] or [NO_SKILLS]
+        glances = [glance for skill in Skills.all() for glance in skill.glances()] or [NO_SKILLS]
         raise SystemExit("\n".join([f"There is no skill {name}", *glances]))
-    return skill
+    number = int(form_number) if form_number.isdigit() else 0 if form_number else 1
+    if skill.form(number) is None:
+        raise SystemExit("\n".join([f"There is no form {name}", *skill.glances()]))
+    return skill, number
 
 
-def use(skill, words):
-    return skill_used(skill, words).use_ending(skill.name)
+def use(skill, words, number=1):
+    return skill_used(skill, words, number).use_ending(skill.name)
 
 
-def skill_used(skill, words):
-    values = skill.values(words)
-    SkillRun(skill).command(values)
-    make_room_for(skill)
-    result = SkillRun(skill).run(values)
-    skill.used(values, result.ok)
+def skill_used(skill, words, number=1):
+    form = skill.form(number)
+    values = form.values(words)
+    SkillRun(skill, form).command(values)
+    make_room_for(form)
+    result = SkillRun(skill, form).run(values)
+    form.used(values, result.ok)
     Skills.put(skill)
     return result
 
 
-def make_room_for(skill):
+def make_room_for(form):
     loaded = Ollama.loaded_models() or []
     total = Calibrator.total_memory()
-    if total is None or skill.peak_memory + sum(model.size_bytes for model in loaded) > total:
+    if total is None or form.peak_memory + sum(model.size_bytes for model in loaded) > total:
         unloaded(loaded)
 
 
@@ -131,7 +172,7 @@ def forgotten(name, yes=False):
     skill = Skills.get(name)
     if skill is None:
         raise SystemExit(f"There is no skill {name}")
-    confirm_deletion("This deletes:", [skill.glance()], f"tinker skill forget {name}", yes)
+    confirm_deletion("This deletes:", skill.glances(), f"tinker skill forget {name}", yes)
     Skills.forget(name)
     say.done(f"Forgot the skill {name}.")
 
@@ -145,15 +186,16 @@ class Skills(Subsystem):
                 return show_list()
             case ["forget", name]:
                 return forgotten(name, self.yes)
-            case ["learn", name, purpose]:
-                return self.learn_skill(name, purpose, voice)
-        return self.use_skill(known_skill(words[1]), words[2:], voice)
+            case ["learn", name, purpose, *files]:
+                return self.learn_skill(name, purpose, files, voice)
+        return self.use_skill(words[1], words[2:], voice)
 
-    def use_skill(self, skill, words, voice):
-        self.skill_job(f"Using the skill {skill.name}", lambda: use(skill, words), voice)
+    def use_skill(self, name, words, voice):
+        skill, number = known_skill(name)
+        self.skill_job(f"Using the skill {name}", lambda: use(skill, words, number), voice)
 
-    def learn_skill(self, name, purpose, voice):
-        self.skill_job(f"Learning the skill {name}", lambda: SkillLearner.run(name, purpose), voice)
+    def learn_skill(self, name, purpose, files, voice):
+        self.skill_job(f"Learning the skill {name}", lambda: SkillLearner.run(name, purpose, files), voice)
 
     def skill_job(self, title, ended, voice):
         self.tracked(voice, title, lambda tracker: (), lambda tracker: ended())
@@ -217,34 +259,47 @@ class SkillLearner:
         return taught is not None or bool(shell) or bool(program)
 
     @staticmethod
-    def run(name, purpose):
-        return SkillLearner.learned(name, purpose).trial_ending(name)
+    def run(name, purpose, files=()):
+        return SkillLearner.learned(name, purpose, files).trial_ending(name)
 
     @staticmethod
-    def learned(name, purpose):
-        drafting = SkillLearner.drafting(SkillLearner.probe(name), purpose)
-        result = SkillLearner.trialled(drafting.drafted())
-        if result.ok:
-            return result
-        tail = result.text.rstrip()[-SKILL_TRIAL_OUTPUT_CHARS:]
+    def learned(name, purpose, files=()):
+        drafting = SkillLearner.drafting(SkillLearner.probe(name), purpose, files)
+        first = SkillLearner.trialled(drafting.drafted())
+        if first.ok:
+            return first
+        second = SkillLearner.retrialled(drafting, first)
+        if second.ok or second.text == first.text:
+            return second
+        return SkillLearner.retrialled(drafting, second)
+
+    @staticmethod
+    def retrialled(drafting, failed):
+        tail = failed.text.rstrip()[-SKILL_TRIAL_OUTPUT_CHARS:]
         return SkillLearner.trialled(drafting.redrafted(f"its trial failed, printing: {tail}"))
 
     @staticmethod
-    def drafting(probe, purpose):
-        return SkillDrafting(probe, purpose)
+    def drafting(probe, purpose, files=()):
+        return SkillDrafting(probe, purpose, files)
 
     @staticmethod
     def trialled(skill):
-        skill.trash_instead_of_rm()
-        SkillLearner.check_trial(SkillRun(skill).command(skill.samples()))
+        form = skill.form(1)
+        form.trash_instead_of_rm()
+        SkillLearner.check_trial(SkillRun(skill, form).command(form.samples()))
         unloaded(Ollama.loaded_models() or [])
-        result = SkillRun(skill).run(skill.samples())
+        result = SkillRun(skill, form).run(form.samples())
         if result.ok:
-            skill.state = "proven"
-            skill.peak_memory = result.peak_memory
-            skill.fixed(path.name for path in result.files)
-            Skills.put(skill)
+            form.state = "proven"
+            form.peak_memory = result.peak_memory
+            form.fixed(path.name for path in result.files)
+            Skills.put(SkillLearner.merged(skill))
         return result
+
+    @staticmethod
+    def merged(skill):
+        stored = Skills.get(skill.name)
+        return stored.with_form(skill.form(1)) if stored else skill
 
     @staticmethod
     def check_trial(line):
@@ -344,9 +399,10 @@ class SkillLearner:
 
 
 class SkillDrafting:
-    def __init__(self, probe, purpose):
+    def __init__(self, probe, purpose, files=()):
         self.probe = probe
         self.purpose = purpose
+        self.files = files
         self.messages = [
             {"role": "system", "content": Prompts.SKILL_SYSTEM},
             {"role": "user", "content": self.described()},
@@ -354,7 +410,7 @@ class SkillDrafting:
         self.reply = ""
 
     def drafted(self):
-        draft = SkillDraft(self.read(self.asked()))
+        draft = self.draft()
         try:
             return self.skill(draft)
         except SystemExit as failure:
@@ -365,10 +421,30 @@ class SkillDrafting:
             {"role": "assistant", "content": self.reply},
             {"role": "user", "content": Prompts.SKILL_REDRAFT.format(failure=failure)},
         ]
-        return self.skill(SkillDraft(self.read(self.asked())))
+        return self.skill(self.draft())
+
+    def draft(self):
+        draft = SkillDraft(self.read(self.asked()))
+        why = draft.why_not(Reply(self.reply).text)
+        if why:
+            raise SystemExit(f"{self.probe.name} cannot {self.purpose or 'be learned'}: {why}")
+        return draft
 
     def skill(self, draft):
-        return draft.skill(self.probe.name, self.purpose)
+        skill = draft.skill(self.probe.name, self.purpose)
+        template = skill.forms[0].template
+        if template in self.stored_templates():
+            raise SystemExit(
+                f"The template {template} repeats a stored form; build a new form for the purpose"
+            )
+        return skill
+
+    def stored_templates(self):
+        stored = self.stored_skill()
+        return {form.template for form in stored.forms} if stored else set()
+
+    def stored_skill(self):
+        return Skills.get(self.probe.name) if self.purpose else None
 
     def asked(self):
         if not Models.quick():
@@ -388,7 +464,12 @@ class SkillDrafting:
 
     def described(self):
         purpose_line = f"\nPurpose: {self.purpose}" if self.purpose else ""
-        return f"{SkillLearner.found(self.probe)}{purpose_line}"
+        files_lines = "".join(f"\nFile at hand: {path}" for path in self.files)
+        return f"{SkillLearner.found(self.probe)}{purpose_line}{files_lines}{self.stored_forms()}"
+
+    def stored_forms(self):
+        stored = self.stored_skill()
+        return "".join(f"\n{line}" for line in stored.forms_lines()) if stored else ""
 
 
 class SkillDraft:
@@ -398,13 +479,25 @@ class SkillDraft:
     def skill(self, name, purpose):
         template = self.braced(self.template())
         slots = self.slots(template)
-        return Skill(name, name, template, slots, purpose, self.output(), 0)
+        return Skill(name, name, [Form(template, slots, purpose, self.output(), 0)])
+
+    def why_not(self, text):
+        if self.given_template():
+            return ""
+        reason = self.reply.get("reason")
+        if isinstance(reason, str) and reason.strip():
+            return reason.strip()
+        return JSON_BLOCK_RE.sub("", text).strip()
 
     def template(self):
-        template = self.reply.get("template")
-        if not isinstance(template, str) or not template.strip():
+        template = self.given_template()
+        if not template:
             raise SystemExit("The model gave no template for the skill")
-        return template.strip()
+        return template
+
+    def given_template(self):
+        template = self.reply.get("template")
+        return template.strip() if isinstance(template, str) else ""
 
     def braced(self, template):
         names = {self.slot(entry)["name"] for entry in self.listed_slots()}
@@ -497,8 +590,9 @@ class MemoryRise:
 
 
 class SkillRun:
-    def __init__(self, skill):
+    def __init__(self, skill, form=None):
         self.skill = skill
+        self.form = form or skill.form(1)
 
     def run(self, values):
         line = self.command(values)
@@ -507,7 +601,7 @@ class SkillRun:
             self.definition() + TaughtCommands.prelude(line) + line, folder
         )
         files = self.new_files(folder) or self.printed_files(text, folder)
-        ok = exit_code == 0 and (files or self.skill.output != "files")
+        ok = exit_code == 0 and (files or self.form.output != "files")
         return SkillResult(bool(ok), files, text, peak_memory, folder)
 
     def definition(self):
@@ -586,7 +680,7 @@ class SkillRun:
         return [path for path in (folder / word for word in text.split()) if path.is_file()]
 
     def command(self, values):
-        return SLOT_RE.sub(lambda found: self.filled(found.group(1), values), self.skill.template)
+        return SLOT_RE.sub(lambda found: self.filled(found.group(1), values), self.form.template)
 
     def filled(self, slot, values):
         if not self.given(slot, values.get(slot)):

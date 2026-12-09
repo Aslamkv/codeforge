@@ -5,6 +5,7 @@ import signal
 import sys
 from collections import namedtuple
 from dataclasses import dataclass
+from itertools import takewhile
 from typing import NamedTuple
 lazy import datetime
 lazy import json
@@ -124,6 +125,7 @@ ENDED_LOOK_SECONDS = 0.1
 CHAT_MAX_REPLY_TOKENS = 1024
 CHAT_THINK_TOKENS = 2048
 CHAT_ROUTE_TOKENS = 64
+LEARN_FILES = "--files"
 MODEL_BUSY_NOTE_AFTER_SECONDS = 5
 MODEL_BUSY_NOTE_EDIT_SECONDS = 30
 
@@ -246,19 +248,21 @@ class InsideReading(NamedTuple):
     def names(self):
         return " · ".join(f"#{number} {title}" for number, title in self.readings)
 
-    def answer(self, desk, channel, message):
-        sent = channel.send(message.chat, self.answer_text(desk, channel, message))
-        channel.offer_leave(message.chat, sent, self.leave_button())
-
     def leave_button(self):
         return LEAVE_READING_BUTTON.format(number=" #".join(map(str, self.numbers())))
 
-    def answer_text(self, desk, channel, message):
-        try:
-            with desk.talk.pausing_jobs(), channel.waiting(message.chat, message.text):
-                return desk.shelf.answered(self.numbers(), message.text) or "_(no answer)_"
-        except OllamaError as exc:
-            return md(t"⚠️ **The model did not answer:** {first_words(exc)}")
+    def offer_leave_on_answer(self, channel, chat, shown):
+        if shown:
+            channel.offer_leave(chat, shown[-1], self.leave_button())
+
+    def opened(self, shelf):
+        return shelf.opened(self.numbers())
+
+    def reading_paths(self, shelf):
+        return shelf.reading_paths(self.numbers())
+
+    def answered_from_readings(self, shelf, text):
+        return shelf.answered(self.numbers(), text)
 
     def offer(self, desk, channel, chat, shown):
         pass
@@ -279,7 +283,7 @@ class InsideReading(NamedTuple):
         return f"📕 {self.names()} › "
 
     def takes(self, text):
-        return not text.startswith("/")
+        return False
 
     def cancels_quietly(self, text):
         return False
@@ -328,6 +332,15 @@ class InsideInterview(NamedTuple):
 
     def cancels_quietly(self, text):
         return False
+
+    def opened(self, shelf):
+        return ""
+
+    def reading_paths(self, shelf):
+        return []
+
+    def offer_leave_on_answer(self, channel, chat, shown):
+        pass
 
     def run_control(self, desk, channel, chat, command):
         return None
@@ -395,6 +408,15 @@ class InsideJob(NamedTuple):
 
     def cancels_quietly(self, text):
         return False
+
+    def opened(self, shelf):
+        return ""
+
+    def reading_paths(self, shelf):
+        return []
+
+    def offer_leave_on_answer(self, channel, chat, shown):
+        pass
 
 
 class InstructionShell(Shell):
@@ -543,9 +565,9 @@ class InsideInstruction(NamedTuple):
     def propose(self, desk, channel, message):
         self.propose_in(InstructionShell(desk.talk, desk.questions, self.number), desk, channel, message)
 
-    def propose_in(self, shell, desk, channel, message):
+    def propose_in(self, shell, desk, channel, message, opened=""):
         thread = Instructions.get(self.number)["thread"]
-        shell.name(channel, message, desk.running_now, thread)
+        shell.name(channel, message, desk.running_now, thread, opened)
 
     def offer(self, desk, channel, chat, shown):
         pass
@@ -570,6 +592,15 @@ class InsideInstruction(NamedTuple):
 
     def cancels_quietly(self, text):
         return self.takes(text)
+
+    def opened(self, shelf):
+        return ""
+
+    def reading_paths(self, shelf):
+        return []
+
+    def offer_leave_on_answer(self, channel, chat, shown):
+        pass
 
     def run_control(self, desk, channel, chat, command):
         runs = Instructions.get(self.number)["runs"]
@@ -1255,7 +1286,8 @@ class Desk:
                 channel,
                 message,
                 self.running_now,
-                ChatState(self),
+                ChatState(self, message.chat),
+                on_shown=self.leave_offered(channel, message.chat),
                 on_command=self.unless_mode_changed(channel, message),
             )
             return
@@ -1330,6 +1362,14 @@ class Desk:
         self.left_if_gone(channel, message.chat)
         return message.chat in self.inside and self.inside[message.chat].takes(message.text)
 
+    def leave_offered(self, channel, chat):
+        def offer(shown):
+            mode = self.inside.get(chat)
+            if mode:
+                mode.offer_leave_on_answer(channel, chat, shown)
+
+        return offer
+
     def fresh(self, channel, message):
         question = last_asked(message.chat)
         if not question:
@@ -1340,7 +1380,7 @@ class Desk:
             channel,
             asked,
             self.running_now,
-            ChatState(self),
+            ChatState(self, asked.chat),
             write=self.talk.asked_reply,
             on_command=self.unless_mode_changed(channel, asked),
         )
@@ -1416,7 +1456,14 @@ class Desk:
             self.feedback.instruction_failed(chat, route_line, datetime.datetime.now())
 
     def route_state(self, chat):
-        return route_names(self.channels) | {"FOLDER": self.chat_folder(chat)}
+        return route_names(self.channels) | {
+            "FOLDER": self.chat_folder(chat),
+            "READING": self.reading_paths(chat),
+        }
+
+    def reading_paths(self, chat):
+        mode = self.inside.get(chat)
+        return mode.reading_paths(self.shelf) if mode else []
 
     def chat_folder(self, chat):
         mode = self.inside.get(chat)
@@ -1475,9 +1522,11 @@ class Desk:
 
     def routed_yes(self, channel, message, line, held, shown):
         channel.delete(message.chat, shown)
-        self.feedback.answered(message.chat, True, datetime.datetime.now())
         if held:
+            self.feedback.withdrawn(message.chat)
             held.with_learn = True
+        else:
+            self.feedback.answered(message.chat, True, datetime.datetime.now())
         self.run_routed(channel, message, line)
 
     def routed_no(self, channel, chat, shown, proposal, cancel):
@@ -1705,6 +1754,7 @@ class Desk:
 
     def instruct(self, channel, message):
         request = after_word(message)
+        opened = ChatState(self, message.chat).opened()
         mode = self.entered_instruction(channel, request)
         shell = FirstInstructionShell(
             self.talk,
@@ -1713,10 +1763,11 @@ class Desk:
             self.episode_failer(message.chat),
             self.episode_ids(message.chat),
         )
-        mode.propose_in(shell, self, channel, request)
+        mode.propose_in(shell, self, channel, request, opened)
 
     def instruct_routed(self, channel, message):
         request = after_word(message)
+        opened = ChatState(self, message.chat).opened()
         mode = self.entered_instruction(channel, request)
 
         def unrouted():
@@ -1728,7 +1779,7 @@ class Desk:
         shell = RoutedInstructionShell(
             self.talk, self.questions, mode.number, failed, episode_ids, unrouted, message.text
         )
-        mode.propose_in(shell, self, channel, request)
+        mode.propose_in(shell, self, channel, request, opened)
 
     def episode_failer(self, chat):
         return lambda: self.episodes.fail(chat)
@@ -2282,7 +2333,7 @@ class Desk:
             channel,
             message,
             self.running_now,
-            ChatState(self),
+            ChatState(self, message.chat),
             write=self.talk.skill_use(name),
             on_command=self.unless_mode_changed(channel, message, self.confirmed_use),
         )
@@ -2292,6 +2343,7 @@ class Desk:
             self.replied(channel, message, line)
             return
         self.run_routed(channel, message, line)
+        self.feedback.used(message.chat, line, datetime.datetime.now())
 
     def stop_task(self):
         if not self.busy():
@@ -2353,15 +2405,24 @@ class ChatState:
         rename=("waiting",),
     )
 
-    def __init__(self, desk):
+    def __init__(self, desk, chat):
         self.desk = desk
+        self.chat = chat
 
     def everyday(self):
         return self.joined(("running", "waiting"))
 
     def for_commands(self, names):
         used = {piece for name in names for piece in self.pieces_of(name)}
-        return self.joined(piece for piece in self.PIECES if piece in used)
+        return self.joined([piece for piece in self.PIECES if piece in used] + ["opened"])
+
+    def opened(self):
+        mode = self.desk.inside.get(self.chat)
+        return mode.opened(self.desk.shelf) if mode else ""
+
+    def answered_from_readings(self, text):
+        answer = self.desk.inside[self.chat].answered_from_readings(self.desk.shelf, text)
+        return answer and FromReadings(answer)
 
     def pieces_of(self, name):
         command = BY_NAME.get(name)
@@ -2411,6 +2472,9 @@ class NoChatState:
         return ""
 
     def for_commands(self, names):
+        return ""
+
+    def opened(self):
         return ""
 
 
@@ -2484,24 +2548,32 @@ def routed_proposal(line, held=None):
     words = line.split()
     if words[:2] == ["/skill", "learn"] and len(words) > 2:
         return learn_proposal(line, held)
-    skill = used_skill(words)
-    if skill:
-        return proposal(proposed_name(skill.name, skill.purpose), words[2:])
+    used = used_form(words)
+    if used:
+        skill, form = used
+        return proposal(proposed_name(skill.name, form.purpose), words[2:])
     command = command_of(line)
     return proposal(proposed_name(command, what_of(command)), words[1:])
 
 
 def learn_proposal(line, held):
     name, *words = command_words(line)[2:]
-    purpose = " ".join(words)
+    purpose = " ".join(takewhile(lambda word: word != LEARN_FILES, words))
     used = f", then use it: {held.message.text}" if held else ""
     shown = name if held and purpose == held.message.text else proposed_name(name, purpose)
     return f"I think you mean to learn {shown}{used}. Shall I?"
 
 
-def used_skill(words):
+def used_form(words):
     used = words[:1] == ["/skill"] and words[1:2] and words[1] not in SKILL_ACTIONS
-    return Skills.get(words[1]) if used else None
+    return named_form(words[1]) if used else None
+
+
+def named_form(name):
+    skill_name, _, number = name.partition(":")
+    skill = Skills.get(skill_name)
+    form = skill.form(int(number) if number.isdigit() else 1) if skill else None
+    return (skill, form) if form else None
 
 
 def proposal(name, values):
@@ -2809,7 +2881,8 @@ class Talk:
         route = self.used_routes.pop(id(message), None)
         learned_text = self.amended_texts.pop(id(message), message.text)
         if not (reply and isinstance(reply[0], Cut)):
-            (keep or self.keep_episode)(message, reply, lines, route)
+            if keeps_episode(reply):
+                (keep or self.keep_episode)(message, reply, lines, route)
             if on_command and len(lines) <= 1 and reply_teaches(reply):
                 line = lines[0] if lines else NO_ACTION
                 self.feedback.routed(message.chat, learned_text, line, route, datetime.datetime.now())
@@ -2866,7 +2939,7 @@ class Talk:
         return "\n".join(lines)
 
     def reply(self, channel, message, state=NO_CHAT_STATE, tokens=CHAT_MAX_REPLY_TOKENS):
-        remembered = Models.quick() and remembered_answer(message.text)
+        remembered = Models.quick() and not state.opened() and remembered_answer(message.text)
         if remembered:
             self.amending.pop(message.chat, None)
             self.answering_chats.discard(message.chat)
@@ -2916,16 +2989,16 @@ class Talk:
 
     def learned_reply(self, channel, message, asked, memories, state, thread, tokens, line):
         if line == NO_ACTION:
-            return self.answered(channel, message, asked, memories, state, thread, tokens)
+            return self.unrouted(channel, message, asked, memories, state, thread, tokens)
         if line.split()[0] == INSTRUCT:
             return instruct_line(message)
         return line
 
     def modeled_route_reply(self, channel, message, asked, memories, state, thread, tokens):
-        text = self.routed(channel, message, asked)
+        text = self.routed(channel, message, asked, state)
         names = named_commands(text)
         if not names:
-            return self.answered(channel, message, asked, memories, state, thread, tokens)
+            return self.unrouted(channel, message, asked, memories, state, thread, tokens)
         if {"instruct", "skill"} <= {routed_name(name) for name in names}:
             skills = [name for name in names if routed_name(name) == "skill"]
             return self.skill_before_use(channel, message, asked, skills, state, thread, tokens)
@@ -2933,6 +3006,9 @@ class Talk:
             return instruct_line(message)
         if any(takes_words(name) for name in names):
             filled = self.filled(channel, message, asked, names, state, thread, tokens)
+            learn = stored_skill_learn(filled)
+            if learn:
+                return self.learn_and_use_plan(channel, message, learn)
             return self.resolved(channel, message, routed_lines(filled, names)) or slashed_lines(text)
         return "\n".join(f"/{name}" for name in names)
 
@@ -2941,26 +3017,41 @@ class Talk:
         lines = routed_lines(filled, skills)
         if not lines:
             return instruct_line(message)
+        return self.learn_and_use_plan(channel, message, lines)
+
+    def learn_and_use_plan(self, channel, message, lines):
         for name in learned_names(lines)[:1]:
             self.hold_use(channel, message, name)
-        return self.resolved(channel, message, learning_for_use(without_learned_uses(lines), message))
+        readings = self.readings(message)
+        learning = learning_for_use(without_learned_uses(lines), message, readings)
+        return self.resolved(channel, message, learning)
+
+    def readings(self, message):
+        return self.known(message.chat).get("READING", [])
 
     def resolved(self, channel, message, lines):
-        return "\n".join(self.resolved_line(channel, message, line) for line in lines.splitlines())
+        readings = self.readings(message)
+        return "\n".join(self.resolved_line(channel, message, line, readings) for line in lines.splitlines())
 
-    def resolved_line(self, channel, message, line):
+    def resolved_line(self, channel, message, line, readings):
         bare = bare_line(line)
         if holds_a_placeholder(bare):
             return f"/{command_of(bare)}"
         name = skill_named(bare)
         if name and Skills.get(name) is None and SkillLearner.findable(name):
             self.hold_use(channel, message, name)
-            return learn_for_use_line(name, message)
-        return line
+            return learn_for_use_line(name, message, readings)
+        for learned in learned_names(bare):
+            if Skills.get(learned) is not None:
+                self.hold_use(channel, message, learned)
+        return learn_carrying_files(line, readings)
 
     def hold_use(self, channel, message, name):
         held = HeldUse(channel, message, name)
-        if replaced := self.held_uses.get(held.key):
+        replaced = self.held_uses.get(held.key)
+        if replaced and replaced.holds(message, name):
+            return
+        if replaced:
             replaced.not_done()
         self.held_uses[held.key] = held
 
@@ -2994,8 +3085,15 @@ class Talk:
         uses = [line for line in filled.splitlines() if bare_line(line).split()[:2] == ["/skill", name]]
         return "\n".join(uses) or instruct_line(message)
 
-    def routed(self, channel, message, asked):
-        system = Prompts.CHAT_ROUTE_SYSTEM.format(index=chat_index())
+    def unrouted(self, channel, message, asked, memories, state, thread, tokens):
+        if state.opened():
+            return state.answered_from_readings(message.text)
+        return self.answered(channel, message, asked, memories, state, thread, tokens)
+
+    def routed(self, channel, message, asked, state):
+        opened = state.opened()
+        route = Prompts.CHAT_ROUTE_READING_SYSTEM if opened else Prompts.CHAT_ROUTE_SYSTEM
+        system = route.format(index=chat_index()) + state_part(opened)
         return (
             self.ask(channel, message.chat, [system_turn(system)] + asked, CHAT_ROUTE_TOKENS, "off", 0) or ""
         )
@@ -3172,7 +3270,7 @@ def chat_index():
             f"/{command.name} — {command.what}" for command in chat_commands if command.group == group
         ]
         lines += [f"{group}:", *purposes] if purposes else []
-    skills = [f"/skill {skill.name} — {skill.purpose}" for skill in Skills.all()]
+    skills = [f"/skill {skill.name} — {skill.purposes()}" for skill in Skills.all()]
     return "\n".join([*lines, LEARN_A_TOOL, *skills])
 
 
@@ -3193,11 +3291,16 @@ def details_of(name):
 
 
 def skill_details(skill):
-    slots = ", ".join(f"{slot['name']} (e.g. {slot['sample']})" for slot in skill.slots)
-    sample_use = " ".join(["/skill", skill.name, *(shlex.quote(slot["sample"]) for slot in skill.slots)])
+    return [line for number, form in enumerate(skill.forms, 1) for line in form_details(skill, number, form)]
+
+
+def form_details(skill, number, form):
+    slots = ", ".join(f"{slot['name']} (e.g. {slot['sample']})" for slot in form.slots)
+    samples = (shlex.quote(slot["sample"]) for slot in form.slots)
+    sample_use = " ".join(["/skill", f"{skill.name}:{number}", *samples])
     return [
-        f"- `{sample_use}` {skill.purpose}",
-        f"  template: {skill.template}",
+        f"- `{sample_use}` {form.purpose}",
+        f"  template: {form.template}",
         f"  slots: {slots or 'none'}",
     ]
 
@@ -3208,9 +3311,19 @@ def learned_skill(name):
 
 
 def named_commands(reply):
-    lines = [bare_line(line).removeprefix("/") for line in reply.splitlines()]
-    names = [line_name(part) for line in lines if line for part in named_parts(line)]
+    lines = read_route_lines([line for line in map(bare_line, reply.splitlines()) if line])
+    names = [line_name(part) for line in lines for part in named_parts(line.removeprefix("/"))]
     return names if names and all(names) else []
+
+
+def read_route_lines(lines):
+    if lines and is_command_line(lines[0]):
+        return list(takewhile(is_command_line, lines))
+    return [line for line in lines if is_command_line(line)][-1:]
+
+
+def is_command_line(line):
+    return line.startswith("/") or bool(line_name(line))
 
 
 def named_parts(line):
@@ -3226,6 +3339,15 @@ def is_further_name(word):
 
 def routed_lines(reply, names):
     return "\n".join(line for line in reply.splitlines() if is_routed(line, names)).strip()
+
+
+def stored_skill_learn(reply):
+    learns = routed_lines(reply, ["skill"]).splitlines()
+    return next((line for line in learns if learns_a_stored_skill(line)), "")
+
+
+def learns_a_stored_skill(line):
+    return any(Skills.get(name) is not None for name in learned_names(line))
 
 
 def slashed_lines(reply):
@@ -3263,7 +3385,7 @@ def placeholders(command):
 def skill_named(line):
     words = line.removeprefix("/").split()
     named = command_of(line) == "skill" and len(words) > 1 and words[1] not in SKILL_ACTIONS
-    return words[1] if named else ""
+    return words[1].partition(":")[0] if named else ""
 
 
 def instruct_line(message):
@@ -3280,18 +3402,33 @@ def without_learned_uses(lines):
     return "\n".join(line for line in lines.splitlines() if skill_named(bare_line(line)) not in learned)
 
 
-def learning_for_use(lines, message):
-    return "\n".join(learn_with_purpose(line, message) for line in lines.splitlines())
+def learning_for_use(lines, message, readings):
+    return "\n".join(learn_with_purpose(line, message, readings) for line in lines.splitlines())
 
 
-def learn_with_purpose(line, message):
+def learn_with_purpose(line, message, readings):
     words = bare_line(line).split()
-    without_purpose = words[1:2] == ["learn"] and len(words) == 3
-    return learn_for_use_line(words[2], message) if without_purpose else line
+    if words[1:2] == ["learn"] and len(words) == 3:
+        return learn_for_use_line(words[2], message, readings)
+    return learn_carrying_files(line, readings)
 
 
-def learn_for_use_line(name, message):
-    return f"/skill learn {name} {shlex.quote(message.text)}"
+def learn_carrying_files(line, readings):
+    words = bare_line(line).split()
+    learns = words[1:2] == ["learn"] and len(words) > 3 and LEARN_FILES not in words
+    return learn_line_with_files(line, readings) if learns else line
+
+
+def learn_line_with_files(line, readings):
+    return " ".join([bare_line(line), shlex.join(files_words(readings))]) if readings else line
+
+
+def learn_for_use_line(name, message, readings):
+    return shlex.join(["/skill", "learn", name, message.text, *files_words(readings)])
+
+
+def files_words(readings):
+    return [LEARN_FILES, *readings] if readings else []
 
 
 def learning_skill(arguments):
@@ -3310,6 +3447,9 @@ class HeldUse:
     @property
     def key(self):
         return (self.channel.name, self.message.chat)
+
+    def holds(self, message, name):
+        return (self.message, self.name) == (message, name)
 
     def not_done(self):
         not_done(self.channel, self.message)
@@ -3362,6 +3502,14 @@ class Remembered(str):
         remembered = super().__new__(cls, text)
         remembered.memory_id = memory_id
         return remembered
+
+
+class FromReadings(str):
+    keeps_episode = False
+
+
+def keeps_episode(reply):
+    return getattr(reply[0] if reply else None, "keeps_episode", True)
 
 
 def answered_from(reply):
